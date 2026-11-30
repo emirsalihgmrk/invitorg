@@ -2,13 +2,12 @@ import { connection } from "next/server";
 import { cache } from "react";
 
 import { isEventOnSale } from "@/constants/event";
-import { ORDER_HOLD_MINUTES } from "@/constants/order";
+import { canChangeOrderStatus, isOrderHoldExpired, ORDER_HOLD_MINUTES } from "@/constants/order";
 import { createOrder, createOrderItems, updateOrder, updateOrders } from "@/dal/order/mutations";
 import { getOrder, getOrderItems, lockTicketTypes } from "@/dal/order/queries";
 import { db } from "@/db";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
-import type { EventDetail } from "@/schemas/event";
 import { placeOrderSchema } from "@/schemas/order";
 import type {
   CreateOrderItemInput,
@@ -21,10 +20,6 @@ import { getCurrentUserService } from "@/services/auth";
 import { getEventBySlugService } from "@/services/event";
 
 // ── Helpers ──
-
-function isOnSale(event: EventDetail, now: Date): boolean {
-  return isEventOnSale(event.status) && event.startsAt > now;
-}
 
 // Seats taken per ticket type id.
 function countHeldSeats(items: HeldOrderItem[]): Map<string, number> {
@@ -44,9 +39,9 @@ export const getOrderService = cache(async (orderId: string): Promise<OrderDetai
   const [user, order] = await Promise.all([getCurrentUserService(), getOrder(orderId)]);
   // An order is personal; to anyone else it does not exist.
   if (!user || !order || order.userId !== user.id) return null;
-  // A hold past its time is over even before the cleanup job writes `expired`,
-  // just as getOrderItems no longer counts its seats.
-  if (order.status === "pending" && order.expiresAt <= new Date()) {
+  // Report what the cleanup job will write, so callers never act on a hold
+  // that is already over.
+  if (isOrderHoldExpired(order.status, order.expiresAt, new Date())) {
     return { ...order, status: "expired" };
   }
   return order;
@@ -58,7 +53,7 @@ export const getTicketAvailabilityService = cache(
   async (eventSlug: string): Promise<TicketTypeAvailability[] | null> => {
     const event = await getEventBySlugService(eventSlug);
     const now = new Date();
-    if (!event || !isOnSale(event, now)) return null;
+    if (!event || !isEventOnSale(event.status, event.startsAt, now)) return null;
 
     const held = countHeldSeats(
       await getOrderItems(
@@ -88,7 +83,7 @@ export async function placeOrderService(
 
   const event = await getEventBySlugService(eventSlug);
   if (!event) throw new AppError("Etkinlik bulunamadı");
-  if (!isOnSale(event, new Date())) {
+  if (!isEventOnSale(event.status, event.startsAt, new Date())) {
     throw new AppError("Bu etkinlik için bilet satışı kapalı");
   }
   // Ticket type ids come from the client, so they must belong to this event.
@@ -104,7 +99,7 @@ export async function placeOrderService(
 
     // One hold per guest and event: a new checkout replaces the previous one,
     // whose seats are counted as free below. A failed checkout rolls this back.
-    await updateOrders(user.id, event.id, { status: "cancelled" }, tx);
+    await updateOrders(user.id, event.id, "pending", { status: "cancelled" }, tx);
 
     const now = new Date();
     const held = countHeldSeats(await getOrderItems(ticketTypeIds, now, tx));
@@ -135,10 +130,15 @@ export async function cancelOrderService(orderId: string): Promise<void> {
   const user = await getCurrentUserService();
   if (!user) throw new AppError("Giriş yapmanız gerekiyor");
 
+  // getOrderService returns only the user's own orders, so someone else's
+  // order is "not found" here, exactly like a missing one.
   const order = await getOrderService(orderId);
   if (!order) throw new AppError("Sipariş bulunamadı");
-  if (order.status !== "pending") throw new AppError("Bu sipariş artık iptal edilemez");
+  if (!canChangeOrderStatus(order.status, "cancelled")) {
+    throw new AppError("Bu sipariş artık iptal edilemez");
+  }
 
-  const cancelled = await updateOrder(order.id, { status: "cancelled" });
+  // The status may have changed since the read (paid, cancelled in another tab).
+  const cancelled = await updateOrder(order.id, order.status, { status: "cancelled" });
   if (!cancelled) throw new AppError("Bu sipariş artık iptal edilemez");
 }

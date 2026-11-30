@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 
+import type { OrderStatus } from "@/constants/order";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
 import { orderItemsTable, ordersTable } from "@/db/schema";
@@ -28,9 +29,11 @@ export async function createOrderItems(
   await executor.insert(orderItemsTable).values(inputs.map((input) => ({ ...input, orderId })));
 }
 
-// Guarded: only a pending order changes; undefined means it no longer was.
+// Guarded: the order changes only while it is still in `fromStatus`, so of two
+// concurrent changes only one wins; undefined means this one lost.
 export async function updateOrder(
   orderId: string,
+  fromStatus: OrderStatus,
   input: UpdateOrderInput,
   tx?: Transaction,
 ): Promise<{ id: string } | undefined> {
@@ -38,15 +41,16 @@ export async function updateOrder(
   const [row] = await executor
     .update(ordersTable)
     .set(input)
-    .where(and(eq(ordersTable.id, orderId), eq(ordersTable.status, "pending")))
+    .where(and(eq(ordersTable.id, orderId), eq(ordersTable.status, fromStatus)))
     .returning({ id: ordersTable.id });
   return row;
 }
 
-// Updates every pending order of a user for one event.
+// Updates every order of a user for one event that is in `fromStatus`.
 export async function updateOrders(
   userId: string,
   eventId: string,
+  fromStatus: OrderStatus,
   input: UpdateOrderInput,
   tx?: Transaction,
 ): Promise<void> {
@@ -58,7 +62,7 @@ export async function updateOrders(
       and(
         eq(ordersTable.userId, userId),
         eq(ordersTable.eventId, eventId),
-        eq(ordersTable.status, "pending"),
+        eq(ordersTable.status, fromStatus),
       ),
     );
 }

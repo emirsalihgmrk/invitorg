@@ -169,6 +169,7 @@ WaitlistEntry(id, eventId, userId, position)
 **Hafta 8: Check-in**
 
 - [ ] Görevli rolü ve atama
+- [ ] Yetki politikaları: host, görevli ve admin kontrollerini tek bir politika katmanında toplama (ABAC)
 - [ ] Kamera ile QR okutma sayfası
 - [ ] Çift okutma koruması, `CheckInLog`
 - [ ] Host panelinde canlı doluluk

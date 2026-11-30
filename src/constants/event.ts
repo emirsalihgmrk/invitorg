@@ -25,9 +25,10 @@ export function isEventVisible(status: EventStatus): boolean {
   return status !== "draft";
 }
 
-// Only a published event sells tickets; the host's draft preview does not.
-export function isEventOnSale(status: EventStatus): boolean {
-  return status === "published";
+// Only a published event that has not started sells tickets; the host's draft
+// preview does not.
+export function isEventOnSale(status: EventStatus, startsAt: Date, now: Date): boolean {
+  return status === "published" && startsAt > now;
 }
 
 // A published event may already have orders, so it is cancelled instead.

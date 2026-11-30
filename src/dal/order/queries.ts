@@ -40,7 +40,8 @@ export async function lockTicketTypes(
 }
 
 // Filters on the order's status, which the relational API cannot do from the
-// item side, hence the join. Pending orders past `expiresAt` hold no seats.
+// item side, hence the join. Pending orders past `expiresAt` hold no seats,
+// the rule of isOrderHoldExpired.
 export async function getOrderItems(
   ticketTypeIds: string[],
   now: Date,
