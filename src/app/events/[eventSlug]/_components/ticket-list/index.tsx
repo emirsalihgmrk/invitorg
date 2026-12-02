@@ -31,6 +31,12 @@ export default async function TicketList({ event, isSignedIn }: TicketListProps)
       ) : (
         <>
           <TicketRows ticketTypes={event.ticketTypes} availability={availability} />
+          {/* Drafts, cancelled and completed events already explain this in EventNotice. */}
+          {!availability && event.status === "published" && (
+            <p className="text-sm text-muted-foreground">
+              Etkinlik başladığı için bilet satışı kapandı.
+            </p>
+          )}
           {/* Guests sign in first, so the order is placed under their account. */}
           {availability && (
             <Button
