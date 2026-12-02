@@ -156,7 +156,7 @@ WaitlistEntry(id, eventId, userId, position)
 **Hafta 5-6: Sipariş ve ödeme**
 
 - [x] Sepet/sipariş akışı, geçici rezervasyon (hold)
-- [ ] Ödeme sağlayıcı entegrasyonu (sandbox), webhook
+- [x] Ödeme sağlayıcı entegrasyonu (sandbox), webhook
 - [ ] Süresi dolan rezervasyon temizliği (cron)
 - [ ] **Çıktı:** Misafir sandbox ödemesiyle bilet alabiliyor
 

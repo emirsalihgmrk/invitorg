@@ -52,13 +52,13 @@ is in Turkish.
 
 ```
 src/
-  app/          # routes: page.tsx → _components/ sections; api/ = auth, webhooks, cron
+  app/          # routes: page.tsx → _components/ sections; api/ = auth, payments, webhooks, cron
   actions/      # server actions: one per mutation service
   services/     # module public API: auth, business rules, cached reads
   dal/          # raw Drizzle, per module: {queries,mutations}.ts
   schemas/      # Zod DTOs per module; column-types.ts = JSONB shapes (below db/)
   constants/    # value arrays + literal types; source of the DB enums
-  lib/          # auth.ts, auth-client.ts, action.ts (ActionResult), errors.ts (AppError), email.ts, ids.ts, tokens.ts, utils.ts
+  lib/          # auth.ts, auth-client.ts, action.ts (ActionResult), errors.ts (AppError), email.ts, ids.ts, iyzico.ts, tokens.ts, utils.ts
   db/           # schema/ (tables per area), rows.ts (generated row schemas), index.ts (db)
   components/   # shared/ (app-wide) and ui/ (shadcn)
   env.ts        # validated environment (server-only)
@@ -85,9 +85,11 @@ An event (`events`, unguessable `slug`, `isPrivate` = reachable only by link) ha
 A purchase is an `orders` row. A `pending` order **is** the temporary seat hold: it is valid until
 `expiresAt` (about 10 minutes), after which it becomes `expired` and the seats are free again. Seats
 are taken inside a transaction that locks the ticket type rows (`SELECT … FOR UPDATE`), so the last
-seat cannot be sold twice. `payments` records each provider confirmation; `unique(provider,
-providerRef)` makes the webhook idempotent, so a repeated webhook never issues tickets twice. Raw
-provider payloads are kept in `rawPayload`.
+seat cannot be sold twice. `payments` has one row per checkout attempt (`providerRef` = the iyzico
+checkout token, unique per provider); the callback and the webhook both confirm through a guarded
+status update on that row, so a repeated confirmation never pays an order twice. A successful
+payment the order can no longer take (hold over, or already paid by another attempt) is cancelled
+at iyzico and marked `refunded`. Raw provider payloads are kept in `rawPayload`.
 
 A paid order issues one `tickets` row per seat. The QR code carries only `qrToken` (from
 `randomToken()`), never personal data. Check-in is a single guarded update (`SET checked_in_at =
@@ -98,12 +100,16 @@ scan, including invalid ones, writes a `check_in_logs` row with its `result` (`v
 All money (`price`, `total`) is an integer in kuruş. Allergy and diet data is sensitive under KVKK:
 only the event's host sees it, and only the minimum personal data is collected.
 
-Payment runs in the provider's sandbox mode only.
+Payment runs in the provider's sandbox mode only. The iyzico account is a marketplace: ticket money
+goes to the host as an iyzico sub-merchant (every basket item carries a `subMerchantKey`), and the
+platform keeps `PLATFORM_COMMISSION_PERCENT` (currently 0). Until hosts onboard their own
+sub-merchant, `IYZICO_SUB_MERCHANT_KEY` is used for every event.
 
 ## Environment variables
 
 `DATABASE_URL` (Neon pooled), `DATABASE_URL_UNPOOLED` (direct, for migrations),
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
 `RESEND_API_KEY` (optional: without it, emails and sign-in codes are printed to the server console),
-`EMAIL_FROM`, `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_BASE_URL` (must be the sandbox URL).
+`EMAIL_FROM`, `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_BASE_URL` (must be the sandbox URL),
+`IYZICO_SUB_MERCHANT_KEY` (a test sub-merchant that stands in for every host).
 All are validated in `src/env.ts`; see `.env.example`.

@@ -14,6 +14,10 @@ const envSchema = z.object({
   IYZICO_SECRET_KEY: z.string().min(1),
   // Payment runs in the sandbox only, so the live API cannot be reached by mistake.
   IYZICO_BASE_URL: z.literal("https://sandbox-api.iyzipay.com"),
+  // The account is a marketplace and ticket money goes to the host as a
+  // sub-merchant. One test sub-merchant stands in for every host until hosts
+  // onboard their own.
+  IYZICO_SUB_MERCHANT_KEY: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

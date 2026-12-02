@@ -2,10 +2,28 @@
 export const ORDER_STATUSES = ["pending", "paid", "expired", "cancelled", "refunded"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+// One payment row per checkout attempt: `pending` while the payment page is
+// open, `refunded` when a payment that came too late was cancelled.
 export const PAYMENT_STATUSES = ["pending", "succeeded", "failed", "refunded"] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const PAYMENT_PROVIDERS = ["iyzico"] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 
 // Long enough to pay, short enough that abandoned checkouts free seats quickly.
 export const ORDER_HOLD_MINUTES = 10;
+
+// A payment started with less of the hold left would likely finish after it
+// and be refunded.
+export const MIN_PAYMENT_MINUTES = 2;
+
+// The platform's cut of each sale; the rest goes to the host's iyzico
+// sub-merchant account.
+const PLATFORM_COMMISSION_PERCENT = 0;
+
+export function getHostShare(amount: number): number {
+  return amount - Math.round((amount * PLATFORM_COMMISSION_PERCENT) / 100);
+}
 
 // Small events: one guest should not be able to take a large share of the seats.
 export const MAX_SEATS_PER_ORDER = 10;

@@ -1,4 +1,12 @@
-import { CalendarIcon, MapPinIcon, TimerIcon, TimerOffIcon } from "lucide-react";
+import {
+  CalendarIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  MapPinIcon,
+  RotateCcwIcon,
+  TimerIcon,
+  TimerOffIcon,
+} from "lucide-react";
 import Link from "next/link";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -9,6 +17,7 @@ import { formatEventDateTime, formatPrice } from "@/lib/utils";
 import type { OrderDetail } from "@/schemas/order";
 
 import CancelOrderButton from "./cancel-order-button";
+import CheckoutButton from "./checkout-button";
 import HoldCountdown from "./hold-countdown";
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -34,6 +43,7 @@ interface OrderSummaryProps {
 export default function OrderSummary({ order }: OrderSummaryProps) {
   const { event } = order;
   const eventPath = `/events/${event.slug}`;
+  const lastPaymentStatus = order.payments[0]?.status;
 
   return (
     <div className="flex flex-col gap-6">
@@ -90,6 +100,15 @@ export default function OrderSummary({ order }: OrderSummaryProps) {
 
       {order.status === "pending" && (
         <div className="flex flex-col gap-4">
+          {lastPaymentStatus === "failed" && (
+            <Alert variant="destructive">
+              <CircleAlertIcon aria-hidden />
+              <AlertTitle>Ödeme tamamlanamadı</AlertTitle>
+              <AlertDescription>
+                Kartınızdan para çekilmedi. Süre dolmadan tekrar deneyebilirsiniz.
+              </AlertDescription>
+            </Alert>
+          )}
           <Alert role="status">
             <TimerIcon aria-hidden />
             <AlertTitle>
@@ -101,16 +120,31 @@ export default function OrderSummary({ order }: OrderSummaryProps) {
           </Alert>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <CancelOrderButton orderId={order.id} />
-            {/* Payment arrives with the provider integration (roadmap weeks 5-6, step 2). */}
-            <Button size="lg" disabled>
-              Ödeme yakında
-            </Button>
+            <CheckoutButton orderId={order.id} total={order.total} />
           </div>
         </div>
       )}
 
+      {order.status === "paid" && (
+        <Alert role="status">
+          <CircleCheckIcon aria-hidden />
+          <AlertTitle>Siparişiniz onaylandı</AlertTitle>
+          <AlertDescription>Biletleriniz sizin için ayrıldı.</AlertDescription>
+        </Alert>
+      )}
+
       {(order.status === "expired" || order.status === "cancelled") && (
         <div className="flex flex-col gap-4">
+          {lastPaymentStatus === "refunded" && (
+            <Alert role="status">
+              <RotateCcwIcon aria-hidden />
+              <AlertTitle>Ödemeniz iade edildi</AlertTitle>
+              <AlertDescription>
+                Ödeme, biletler artık size ayrılmamışken tamamlandığı için iptal edildi. Tutar
+                kartınıza yansımaz.
+              </AlertDescription>
+            </Alert>
+          )}
           {order.status === "expired" && (
             <Alert role="status">
               <TimerOffIcon aria-hidden />

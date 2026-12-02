@@ -1,18 +1,36 @@
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
 
 import { isEventOnSale } from "@/constants/event";
-import { canChangeOrderStatus, isOrderHoldExpired, ORDER_HOLD_MINUTES } from "@/constants/order";
-import { createOrder, createOrderItems, updateOrder, updateOrders } from "@/dal/order/mutations";
-import { getOrder, getOrderItems, lockTicketTypes } from "@/dal/order/queries";
+import {
+  canChangeOrderStatus,
+  getHostShare,
+  isOrderHoldExpired,
+  MIN_PAYMENT_MINUTES,
+  ORDER_HOLD_MINUTES,
+} from "@/constants/order";
+import {
+  createOrder,
+  createOrderItems,
+  createPayment,
+  updateOrder,
+  updateOrders,
+  updatePayment,
+} from "@/dal/order/mutations";
+import { getOrder, getOrderItems, getPayment, lockTicketTypes } from "@/dal/order/queries";
 import { db } from "@/db";
+import type { Transaction } from "@/db";
+import { env } from "@/env";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
+import { cancelPayment, initializeCheckoutForm, retrieveCheckoutForm } from "@/lib/iyzico";
 import { placeOrderSchema } from "@/schemas/order";
 import type {
   CreateOrderItemInput,
   HeldOrderItem,
   OrderDetail,
+  PaymentDetail,
   PlaceOrderInput,
   TicketTypeAvailability,
 } from "@/schemas/order";
@@ -30,6 +48,44 @@ function countHeldSeats(items: HeldOrderItem[]): Map<string, number> {
   return held;
 }
 
+// Locks the order's ticket types first, in the same order as placeOrderService,
+// so no checkout can count seats between the hold check and the update. False
+// when the hold is over or the order is no longer pending (cancelled, or paid
+// in another tab).
+async function markOrderPaid(order: PaymentDetail["order"], tx: Transaction): Promise<boolean> {
+  await lockTicketTypes(
+    order.items.map(({ ticketTypeId }) => ticketTypeId),
+    tx,
+  );
+  if (isOrderHoldExpired("pending", order.expiresAt, new Date())) return false;
+  return (await updateOrder(order.id, "pending", { status: "paid" }, tx)) !== undefined;
+}
+
+// Only a live hold can be paid or confirmed.
+function assertPendingOrder(order: OrderDetail | null): asserts order is OrderDetail {
+  if (!order) throw new AppError("Sipariş bulunamadı");
+  if (order.status === "expired") {
+    throw new AppError("Ayırma süresi doldu, biletleri yeniden seçin");
+  }
+  if (order.status !== "pending") throw new AppError("Bu sipariş artık tamamlanamaz");
+}
+
+interface RequestContext {
+  origin: string;
+  ip: string;
+}
+
+// The callback URL follows the request host, so Vercel previews work too.
+async function getRequestContext(): Promise<RequestContext> {
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
+  const protocol = requestHeaders.get("x-forwarded-proto") ?? "http";
+  return {
+    origin: host ? `${protocol}://${host}` : env.BETTER_AUTH_URL,
+    ip: requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1",
+  };
+}
+
 // ── Reads ──
 
 export const getOrderService = cache(async (orderId: string): Promise<OrderDetail | null> => {
@@ -45,6 +101,14 @@ export const getOrderService = cache(async (orderId: string): Promise<OrderDetai
     return { ...order, status: "expired" };
   }
   return order;
+});
+
+// For the payment callback and webhook, which carry no session: the token is an
+// unguessable secret issued by iyzico, and its result is fetched from iyzico
+// before anything is written.
+const getPaymentService = cache(async (token: string): Promise<PaymentDetail | null> => {
+  const payment = await getPayment("iyzico", token);
+  return payment ?? null;
 });
 
 // A snapshot for the ticket picker; placeOrderService checks again under lock.
@@ -141,4 +205,114 @@ export async function cancelOrderService(orderId: string): Promise<void> {
   // The status may have changed since the read (paid, cancelled in another tab).
   const cancelled = await updateOrder(order.id, order.status, { status: "cancelled" });
   if (!cancelled) throw new AppError("Bu sipariş artık iptal edilemez");
+}
+
+// Opens an iyzico payment page for a pending order and returns its URL. Every
+// call is a new checkout attempt with its own payment row.
+export async function startPaymentService(orderId: string): Promise<string> {
+  const user = await getCurrentUserService();
+  if (!user) throw new AppError("Giriş yapmanız gerekiyor");
+
+  const order = await getOrderService(orderId);
+  assertPendingOrder(order);
+  if (order.total === 0) throw new AppError("Ücretsiz sipariş ödeme gerektirmez");
+  if (order.expiresAt.getTime() - Date.now() < MIN_PAYMENT_MINUTES * 60_000) {
+    throw new AppError("Ayırma süresi dolmak üzere, biletleri yeniden seçin");
+  }
+
+  const { origin, ip } = await getRequestContext();
+  const { token, paymentPageUrl } = await initializeCheckoutForm({
+    orderId: order.id,
+    amount: order.total,
+    // iyzico rejects zero-priced basket items; free ones add nothing to the total.
+    items: order.items
+      .filter(({ unitPrice }) => unitPrice > 0)
+      .map((item) => {
+        const amount = item.quantity * item.unitPrice;
+        return {
+          id: item.id,
+          name: item.ticketType.name,
+          amount,
+          // Becomes the event host's own sub-merchant once hosts onboard.
+          subMerchantKey: env.IYZICO_SUB_MERCHANT_KEY,
+          subMerchantAmount: getHostShare(amount),
+        };
+      }),
+    buyer: { id: user.id, name: user.name, email: user.email, ip },
+    callbackUrl: `${origin}/api/payments/iyzico/callback`,
+  });
+  await createPayment(order.id, { provider: "iyzico", providerRef: token });
+  return paymentPageUrl;
+}
+
+// A free order has nothing to pay, so it is confirmed without the provider.
+export async function confirmFreeOrderService(orderId: string): Promise<void> {
+  const user = await getCurrentUserService();
+  if (!user) throw new AppError("Giriş yapmanız gerekiyor");
+
+  const order = await getOrderService(orderId);
+  assertPendingOrder(order);
+  if (order.total !== 0) throw new AppError("Bu sipariş için ödeme gerekiyor");
+
+  const isPaid = await db.transaction((tx) => markOrderPaid(order, tx));
+  if (!isPaid) throw new AppError("Bu sipariş artık onaylanamaz");
+}
+
+// Records the result of a checkout attempt. Called by the payment callback and
+// the webhook, possibly both at once and more than once, so only the call that
+// moves the payment row out of its status acts. Returns the order id, or null
+// for an unknown token. No session: neither caller carries one, and the result
+// is read from iyzico rather than taken from the request.
+export async function confirmPaymentService(token: string): Promise<string | null> {
+  const payment = await getPaymentService(token);
+  if (!payment) return null;
+  const { order } = payment;
+  // A failed attempt is checked again: the guest may retry on the same page.
+  if (payment.status === "succeeded" || payment.status === "refunded") return order.id;
+
+  const result = await retrieveCheckoutForm(token).catch((error: unknown) => {
+    console.error(error);
+    return null;
+  });
+  // On a provider error the payment stays pending; the other channel or a
+  // later call settles it. Any other status means the guest has not finished
+  // on the payment page.
+  if (!result) return order.id;
+  if (result.paymentStatus === "FAILURE") {
+    await updatePayment(payment.id, payment.status, { status: "failed", rawPayload: result.raw });
+    return order.id;
+  }
+  if (result.paymentStatus !== "SUCCESS") return order.id;
+
+  // Read from iyzico, never from the callback request, so it can be trusted.
+  const isExpectedPayment =
+    result.fraudStatus === 1 &&
+    result.basketId === order.id &&
+    result.paidAmount === order.total &&
+    result.currency === "TRY";
+
+  const mustCancel = await db.transaction(async (tx) => {
+    const won = await updatePayment(
+      payment.id,
+      payment.status,
+      { status: "succeeded", rawPayload: result.raw },
+      tx,
+    );
+    if (!won) return false;
+    return !(isExpectedPayment && (await markOrderPaid(order, tx)));
+  });
+
+  // A payment the order cannot take (the hold is over, or another attempt paid
+  // it) is cancelled. Outside the transaction, so a slow provider call never
+  // holds the seat locks.
+  if (mustCancel && result.paymentId) {
+    try {
+      await cancelPayment(result.paymentId);
+      await updatePayment(payment.id, "succeeded", { status: "refunded" });
+    } catch (error) {
+      // Left as succeeded on an unpaid order, which shows it needs a manual refund.
+      console.error(error);
+    }
+  }
+  return order.id;
 }

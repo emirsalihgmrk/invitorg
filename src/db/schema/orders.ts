@@ -11,7 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-import { ORDER_STATUSES, PAYMENT_STATUSES } from "@/constants/order";
+import { ORDER_STATUSES, PAYMENT_PROVIDERS, PAYMENT_STATUSES } from "@/constants/order";
 import { CHECK_IN_RESULTS, TICKET_STATUSES } from "@/constants/ticket";
 import { userTable } from "@/db/schema/auth";
 import { eventsTable, menuOptionsTable, ticketTypesTable } from "@/db/schema/events";
@@ -69,7 +69,8 @@ export const paymentsTable = pgTable(
     orderId: uuid()
       .notNull()
       .references(() => ordersTable.id, { onDelete: "restrict" }),
-    provider: text().notNull(),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    // iyzico: the checkout form token, so each checkout attempt has one row.
     providerRef: text().notNull(),
     status: paymentStatusEnum().notNull().default("pending"),
     rawPayload: jsonb(),
@@ -131,6 +132,11 @@ export const checkInLogsTable = pgTable(
 export const ordersRelations = relations(ordersTable, ({ one, many }) => ({
   event: one(eventsTable, { fields: [ordersTable.eventId], references: [eventsTable.id] }),
   items: many(orderItemsTable),
+  payments: many(paymentsTable),
+}));
+
+export const paymentsRelations = relations(paymentsTable, ({ one }) => ({
+  order: one(ordersTable, { fields: [paymentsTable.orderId], references: [ordersTable.id] }),
 }));
 
 export const orderItemsRelations = relations(orderItemsTable, ({ one }) => ({

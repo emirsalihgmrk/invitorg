@@ -1,18 +1,26 @@
 import { z } from "zod";
 
 import { MAX_SEATS_PER_ORDER } from "@/constants/order";
-import { createOrderItemRowSchema, createOrderRowSchema } from "@/db/rows";
-import type { EventRow, OrderItemRow, OrderRow, TicketTypeRow } from "@/db/rows";
+import { createOrderItemRowSchema, createOrderRowSchema, createPaymentRowSchema } from "@/db/rows";
+import type { EventRow, OrderItemRow, OrderRow, PaymentRow, TicketTypeRow } from "@/db/rows";
 
 // ── Query types ──
 
 export type OrderDetail = Pick<OrderRow, "id" | "userId" | "status" | "total" | "expiresAt"> & {
   event: Pick<EventRow, "id" | "slug" | "title" | "venue" | "startsAt">;
   items: OrderItem[];
+  // Only the latest checkout attempt, if any.
+  payments: Pick<PaymentRow, "status">[];
 };
 
-export type OrderItem = Pick<OrderItemRow, "id" | "quantity" | "unitPrice"> & {
+export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | "unitPrice"> & {
   ticketType: Pick<TicketTypeRow, "name">;
+};
+
+export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
+  order: Pick<OrderRow, "id" | "total" | "expiresAt"> & {
+    items: Pick<OrderItemRow, "ticketTypeId">[];
+  };
 };
 
 // An item of an order that takes seats: paid, or pending and not yet expired.
@@ -41,6 +49,19 @@ export type CreateOrderItemInput = z.infer<typeof createOrderItemSchema>;
 
 export const updateOrderSchema = createOrderRowSchema.pick({ status: true }).partial();
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
+
+export const createPaymentSchema = createPaymentRowSchema.pick({
+  provider: true,
+  providerRef: true,
+});
+export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+
+export const updatePaymentSchema = createPaymentRowSchema
+  .pick({ status: true, rawPayload: true })
+  // The provider's response as it came, kept for auditing; it gets no shape.
+  .extend({ rawPayload: z.unknown() })
+  .partial();
+export type UpdatePaymentInput = z.infer<typeof updatePaymentSchema>;
 
 // ── Service input schemas ──
 

@@ -1,10 +1,11 @@
-import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
 
+import type { PaymentProvider } from "@/constants/order";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
-import { orderItemsTable, ordersTable, ticketTypesTable } from "@/db/schema";
+import { orderItemsTable, ordersTable, paymentsTable, ticketTypesTable } from "@/db/schema";
 import type { TicketType } from "@/schemas/event";
-import type { HeldOrderItem, OrderDetail } from "@/schemas/order";
+import type { HeldOrderItem, OrderDetail, PaymentDetail } from "@/schemas/order";
 
 export async function getOrder(orderId: string): Promise<OrderDetail | undefined> {
   return db.query.ordersTable.findFirst({
@@ -13,8 +14,25 @@ export async function getOrder(orderId: string): Promise<OrderDetail | undefined
     with: {
       event: { columns: { id: true, slug: true, title: true, venue: true, startsAt: true } },
       items: {
-        columns: { id: true, quantity: true, unitPrice: true },
+        columns: { id: true, ticketTypeId: true, quantity: true, unitPrice: true },
         with: { ticketType: { columns: { name: true } } },
+      },
+      payments: { columns: { status: true }, orderBy: desc(paymentsTable.createdAt), limit: 1 },
+    },
+  });
+}
+
+export async function getPayment(
+  provider: PaymentProvider,
+  providerRef: string,
+): Promise<PaymentDetail | undefined> {
+  return db.query.paymentsTable.findFirst({
+    columns: { id: true, status: true },
+    where: and(eq(paymentsTable.provider, provider), eq(paymentsTable.providerRef, providerRef)),
+    with: {
+      order: {
+        columns: { id: true, total: true, expiresAt: true },
+        with: { items: { columns: { ticketTypeId: true } } },
       },
     },
   });

@@ -266,6 +266,9 @@ export const getEventService = cache(async (slug: string): Promise<EventDetail |
 - Guests get `null` / `[]`, never an error.
 - Host- or staff-only data is scoped in the service: someone who is not the event's host (or, for
   check-in, an assigned staff member) gets `null`, exactly like a missing row.
+- A read service that only a session-less mutation service calls (step 1 below) has no user to
+  scope by; it says what limits it instead (e.g. an unguessable provider token). Like any function
+  without an importer elsewhere, it is not exported, but it keeps its `get…Service` name.
 - A read service that runs its DAL query in parallel with `getCurrentUserService()`
   (`Promise.all`) first calls `await connection()` from `next/server`. While prerendering,
   `headers()` never resolves but the parallel query would still open a database connection, which
@@ -292,7 +295,10 @@ export async function createOrderService(input: CreateOrderInput): Promise<Order
 ```
 
 1. **Auth:** `getCurrentUserService()`. Throw an `AppError` when a user is required. A mutation that
-   is deliberately open to guests returns early (no-op) and says so in a comment.
+   is deliberately open to guests returns early (no-op) and says so in a comment. A service that only
+   route handlers call (a payment webhook, a cron job) has no session: the handler has already
+   verified the caller (signature, cron secret), and the service says so in a comment instead of
+   resolving a user.
 2. **Validate** untrusted input with `schema.parse(input)`. A `ZodError` reaches the client as its
    first issue message through `toActionFailure`.
 3. **Reads and business rules**, via read services.

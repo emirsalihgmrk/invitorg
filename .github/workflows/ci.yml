@@ -19,6 +19,7 @@ jobs:
       IYZICO_API_KEY: ci
       IYZICO_SECRET_KEY: ci
       IYZICO_BASE_URL: https://sandbox-api.iyzipay.com
+      IYZICO_SUB_MERCHANT_KEY: ci
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

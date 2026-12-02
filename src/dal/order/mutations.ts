@@ -1,10 +1,16 @@
 import { and, eq } from "drizzle-orm";
 
-import type { OrderStatus } from "@/constants/order";
+import type { OrderStatus, PaymentStatus } from "@/constants/order";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
-import { orderItemsTable, ordersTable } from "@/db/schema";
-import type { CreateOrderInput, CreateOrderItemInput, UpdateOrderInput } from "@/schemas/order";
+import { orderItemsTable, ordersTable, paymentsTable } from "@/db/schema";
+import type {
+  CreateOrderInput,
+  CreateOrderItemInput,
+  CreatePaymentInput,
+  UpdateOrderInput,
+  UpdatePaymentInput,
+} from "@/schemas/order";
 
 export async function createOrder(
   userId: string,
@@ -43,6 +49,32 @@ export async function updateOrder(
     .set(input)
     .where(and(eq(ordersTable.id, orderId), eq(ordersTable.status, fromStatus)))
     .returning({ id: ordersTable.id });
+  return row;
+}
+
+export async function createPayment(
+  orderId: string,
+  input: CreatePaymentInput,
+  tx?: Transaction,
+): Promise<void> {
+  const executor = tx ?? db;
+  await executor.insert(paymentsTable).values({ ...input, orderId });
+}
+
+// Guarded like updateOrder: of a callback and a webhook confirming the same
+// payment, only one moves it out of `fromStatus`; undefined means this one lost.
+export async function updatePayment(
+  paymentId: string,
+  fromStatus: PaymentStatus,
+  input: UpdatePaymentInput,
+  tx?: Transaction,
+): Promise<{ id: string } | undefined> {
+  const executor = tx ?? db;
+  const [row] = await executor
+    .update(paymentsTable)
+    .set(input)
+    .where(and(eq(paymentsTable.id, paymentId), eq(paymentsTable.status, fromStatus)))
+    .returning({ id: paymentsTable.id });
   return row;
 }
 
