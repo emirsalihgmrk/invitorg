@@ -1,56 +1,38 @@
 # TODO
 
-`cron-expired-holds` dalının code review'undan kalan sorunlar. Bulgular doğrulanmadı; düzeltmeden
-önce koda karşı kontrol edilmeli. Ödeme akışı: [`docs/flows/payment.md`](./docs/flows/payment.md).
+Ödeme akışından kalan işler. Akışın tamamı ve admin runbook'u:
+[`docs/flows/payment.md`](./docs/flows/payment.md).
 
-## Yüksek
+## Karar: cron ödemelere bakmıyor
 
-- [x] **iyzico hata yanıtı "ödenmedi" sayılıyor** (`src/lib/iyzico.ts`). Sandbox'ta denendi:
-      ödenmemiş sayfa her yaşta `5122`, bilinmeyen token `5124`, bozuk imza `1000`, yanlış API
-      anahtarı `1001` dönüyor. Artık yalnızca `5122` ve `5124` "ödeme yok" sayılıyor
-      (`NO_PAYMENT_ERROR_CODES`); diğer her hata fırlatılıyor ve ödeme `pending` kalıyor.
-- [x] **Takılan ödemeler cron'u tıkayabilir.** `payments.reconcileAttempts` ve `nextReconcileAt`:
-      kontrolden sonra `pending` kalan ödemenin sonraki kontrolü 5, 10, 20 … dk (en fazla 6 saat)
-      ileri atılıyor, cron yalnızca zamanı gelenleri seçiyor. 6. kontrolden sonra her kontrol "elle
-      incele" diye loglanıyor (`PAYMENT_RECONCILE_ALERT_ATTEMPTS`).
-- [x] **Siparişler expire olmayabilir.** Expire artık cron'un ilk adımı; her iyzico isteği 10 sn
-      sonra kesiliyor (`REQUEST_TIMEOUT_MS`), 40 sn'den sonra yeni ödemeye başlanmıyor
-      (`PAYMENT_RECONCILE_SECONDS`), route'ta `maxDuration = 60`. Fonksiyon bir ödemenin ortasında
-      öldürülmüyor.
+Cron yalnızca süresi geçen siparişleri `expired` yapıyor. Callback ve webhook'un ikisinin de
+sonuçlandıramadığı ödemeler bilerek admin'e bırakıldı (test aşaması, ödeme hacmi çok düşük). Webhook,
+iyzico'ya ulaşılamadığında 500 dönüyor; iyzico onu 15 dakikada bir, en fazla 3 kez tekrar gönderiyor.
+Önceki cron mutabakatı (token başına sorgu, tekrar deneme takvimi, zaman bütçesi) kaldırıldı;
+callback ve webhook yolunu düzelten parçalar kaldı: `5122`/`5124` whitelist'i, 10 sn istek timeout'u,
+`reversePayment`'ın iptal başarısız olunca reporting API'den kontrol etmesi.
+
+## Gerçek paraya geçmeden önce
+
+- [ ] **Reporting API ile günlük mutabakat.** `/v2/reporting/payment/transactions` ile günün ödeme
+      ve iptalleri veritabanıyla karşılaştırılır; admin'e bırakılan durumların hepsini (kaybolan
+      callback ve webhook, aynı sayfada tekrar deneme, başarısız iade) yakalar. Önce `payments`
+      tablosuna iyzico `paymentId` kolonu gerekiyor (rapor token taşımıyor). Sandbox bulguları: GET
+      imzası query string'siz yalnızca path ile; ödeme yoksa `status: success` ve boş `payments`;
+      yanlış anahtar HTTP 401 (`errorCode 5`); ödeme ve iptal 1 sn içinde raporda; reddedilen deneme
+      `paymentStatus: 0`, başarılı `1`; aynı sayfadaki her deneme ayrı `paymentId` alıyor; günlük
+      işlem listesinde reddedilen denemeler görünmüyor. `basketId` iyzico'nun kendi numarası,
+      eşleştirme `paymentConversationId` ile; tutarlar lira.
 
 ## Orta
 
-- [x] **`reversePayment` her iptal hatasında iadeye düşüyor.** İptal başarısız olursa önce reporting
-      API'den ödemenin iade edilip edilmediğine bakılıyor (`isPaymentRefunded`); edilmişse iade
-      denenmiyor. "Gün sonu geçti" için belgelenmiş bir kod yok; aynı gün iade `10223` ile
-      reddedildiği için geçici bir iptal hatası karta iade olarak yansımıyor.
-- [ ] **Reddedilen kartla aynı sayfada tekrar deneme cron'a görünmüyor**
-      (`src/services/order.ts:143`). Deneme başarılı olup callback ve webhook kaybolursa ödeme
-      `failed` kalır; cron yalnızca `pending` okuduğu için para iade edilmez. Cron, terk penceresi
-      içindeki (`isPaymentAbandoned` değil) `failed` ödemeleri de okumalı.
-- [x] **`refundPayment` alanları eksik olabilir.** Geçersiz: iyzico API referansına göre V2 iadede
-      yalnızca `paymentId` ve `price` zorunlu; `ip`, `conversationId`, `currency` isteğe bağlı.
 - [ ] **Sipariş sayfası süren ödemeyi göstermiyor** (`src/app/orders/[orderId]/_components/order-summary/index.tsx`).
       Callback gelip iyzico sorgusu başarısız olunca misafir hâlâ "Öde" butonunu görüyor ve tekrar
       ödeyebiliyor; kartında kısa süre iki çekim görür. Son ödeme `pending` iken "Ödemeniz kontrol
       ediliyor" gibi bir durum gösterilmeli.
 
-- [ ] **Reporting API ile günlük mutabakat.** 5 dakikalık cron checkout form API'siyle kalıyor;
-      reporting API ayrı, günlük bir job'da kullanılmalı: `/v2/reporting/payment/transactions` ile
-      günün ödeme ve iptalleri veritabanıyla karşılaştırılır. Reddedilen kartla tekrar deneme
-      maddesini ve başarısız iadelerin tekrar denenmesini çözer. Önce `payments` tablosuna iyzico
-      `paymentId` kolonu gerekiyor (rapor token taşımıyor). Sandbox bulguları: GET imzası query
-      string'siz yalnızca path ile; ödeme yoksa `status: success` ve boş `payments`; yanlış anahtar
-      HTTP 401 (`errorCode 5`); ödeme ve iptal 1 sn içinde raporda. `basketId` iyzico'nun kendi
-      numarası, eşleştirme `paymentConversationId` ile; tutarlar lira. Denenmedi: reddedilen kartın
-      raporda nasıl göründüğü (`paymentStatus 2`?).
-
 ## Düşük
 
-- [ ] **Cron'da N+1 okuma** (`src/services/order.ts:380`). `getPayments` yalnızca `providerRef`
-      döndürüyor, `confirmPaymentService` her ödemeyi `getPayment` ile yeniden okuyor (100'e kadar
-      fazladan sorgu). Ayrıca `getPaymentsService` etrafındaki `cache`, anahtarı her çağrıda yeni bir
-      `Date` olduğu için hiçbir şeyi yeniden kullanmıyor; kaldırılabilir.
 - [ ] **`updateOrders` iki ayrı filtreyi tek fonksiyonda dallandırıyor**
       (`src/dal/order/mutations.ts:95`). `backend.md` §5'e göre DAL fonksiyonu tek sorgu, mantıksız
       olmalı; iki ayrı fonksiyona bölünmeli (örn. `updateOrdersByUserEvent`, `expireOrders`).

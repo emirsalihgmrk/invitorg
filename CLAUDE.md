@@ -93,10 +93,11 @@ at iyzico (refunded once the bank's end of day has passed) and marked `refunded`
 payloads are kept in `rawPayload`.
 
 A cron job (`/api/cron/expire-orders`, scheduled in `vercel.json`: daily on the Hobby plan, every
-5 minutes once on Pro) first closes `pending` payments whose callback and webhook never arrived,
-marking abandoned checkouts `failed`, then marks pending orders past `expiresAt` as `expired`. It
-never pays an order: every payment it sees belongs to a hold that is over, so a late success is
-given back. Seat counts never wait for it: they already ignore expired holds.
+5 minutes once on Pro) only marks pending orders past `expiresAt` as `expired`; seat counts never
+wait for it, they already ignore expired holds. Nothing checks payments later: the webhook answers
+500 while iyzico cannot be reached, so iyzico resends it (every 15 minutes, 3 times), and a
+payment neither the callback nor the webhook could settle is left to an admin (runbook in
+`docs/flows/payment.md`).
 
 A paid order issues one `tickets` row per seat. The QR code carries only `qrToken` (from
 `randomToken()`), never personal data. Check-in is a single guarded update (`SET checked_in_at =

@@ -17,9 +17,7 @@ export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | 
   ticketType: Pick<TicketTypeRow, "name">;
 };
 
-export type Payment = Pick<PaymentRow, "id" | "providerRef" | "reconcileAttempts">;
-
-export type PaymentDetail = Pick<PaymentRow, "id" | "status" | "createdAt"> & {
+export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
   order: Pick<OrderRow, "id" | "total" | "expiresAt"> & {
     items: Pick<OrderItemRow, "ticketTypeId">[];
   };
@@ -63,7 +61,7 @@ export const createPaymentSchema = createPaymentRowSchema.pick({
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 
 export const updatePaymentSchema = createPaymentRowSchema
-  .pick({ status: true, rawPayload: true, reconcileAttempts: true, nextReconcileAt: true })
+  .pick({ status: true, rawPayload: true })
   // The provider's response as it came, kept for auditing; it gets no shape.
   .extend({ rawPayload: z.unknown() })
   .partial();
@@ -92,4 +90,12 @@ export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
 export interface TicketTypeAvailability {
   ticketTypeId: string;
   remaining: number;
+}
+
+// The order a checkout token belongs to, and whether iyzico gave the attempt a
+// final result (paid or declined). Without one (iyzico unreachable), the
+// webhook answers 500 so that iyzico sends it again.
+export interface PaymentConfirmation {
+  orderId: string;
+  isSettled: boolean;
 }

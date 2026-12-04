@@ -17,43 +17,6 @@ export const ORDER_HOLD_MINUTES = 10;
 // and be refunded.
 export const MIN_PAYMENT_MINUTES = 2;
 
-// An iyzico checkout token lives about 30 minutes; past twice that the payment
-// page can no longer be paid, so an unfinished checkout has been abandoned.
-const PAYMENT_ABANDON_MINUTES = 60;
-
-export function isPaymentAbandoned(createdAt: Date, now: Date): boolean {
-  return now.getTime() - createdAt.getTime() >= PAYMENT_ABANDON_MINUTES * 60_000;
-}
-
-// Payments the cleanup job reads in one run; the rest wait a run.
-export const PAYMENT_RECONCILE_BATCH_SIZE = 100;
-
-// A payment a check leaves pending (not paid yet, or iyzico failed) is checked
-// again later and later: 5, 10, 20 … minutes, at most 6 hours. One whose check
-// keeps failing moves to the back instead of using up every run's time budget.
-// An unpaid page is still closed as abandoned, about 25 minutes later than
-// isPaymentAbandoned alone would.
-const RECONCILE_BACKOFF_MINUTES = 5;
-const MAX_RECONCILE_BACKOFF_MINUTES = 360;
-
-export function getNextReconcileAt(attempts: number, now: Date): Date {
-  const minutes = Math.min(
-    RECONCILE_BACKOFF_MINUTES * 2 ** (attempts - 1),
-    MAX_RECONCILE_BACKOFF_MINUTES,
-  );
-  return new Date(now.getTime() + minutes * 60_000);
-}
-
-// Every payment that can close on its own has closed by its fifth check (an
-// abandoned page, about 85 minutes old), so one still pending after this many
-// checks keeps failing and is logged for a manual look on each further check.
-export const PAYMENT_RECONCILE_ALERT_ATTEMPTS = 6;
-
-// The cleanup job starts no new payment after this many seconds. With iyzico's
-// 10 second request timeout, the last one ends well within the cron route's
-// maxDuration (60), so the run is never stopped halfway through a payment.
-export const PAYMENT_RECONCILE_SECONDS = 40;
-
 // The platform's cut of each sale; the rest goes to the host's iyzico
 // sub-merchant account.
 const PLATFORM_COMMISSION_PERCENT = 0;

@@ -99,8 +99,9 @@ function toPrice(amount: number): string {
 }
 
 // iyzico answers in a second or two. Without a limit, fetch waits up to five
-// minutes, so one hung request would outlast the cron route and stop it at any
-// point, even halfway through giving a payment back.
+// minutes: the guest coming back from the payment page would wait on a blank
+// screen, and the function could be stopped halfway through giving a payment
+// back.
 const REQUEST_TIMEOUT_MS = 10_000;
 
 // The signature covers the path and the body; a GET is signed without its

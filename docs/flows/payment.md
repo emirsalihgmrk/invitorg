@@ -27,12 +27,12 @@ A purchase is made of two kinds of rows, and their statuses change **independent
 Allowed changes are in `ORDER_STATUS_TRANSITIONS` (`src/constants/order.ts`):
 `pending → paid | expired | cancelled`, `paid → refunded`.
 
-| Payment status | Meaning                                                          |
-| -------------- | ---------------------------------------------------------------- |
-| `pending`      | Page opened, result not known to us yet                          |
-| `succeeded`    | iyzico took the money                                            |
-| `failed`       | No money was taken (card declined, or the page was abandoned)    |
-| `refunded`     | Money was taken and given back (cancelled or refunded at iyzico) |
+| Payment status | Meaning                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pending`      | Page opened, result not known to us yet. Stays so for good when the page was abandoned, or when nothing could settle it (§3) |
+| `succeeded`    | iyzico took the money                                                                                                        |
+| `failed`       | The card was declined; no money was taken                                                                                    |
+| `refunded`     | Money was taken and given back (cancelled or refunded at iyzico)                                                             |
 
 **A payment's status never changes its order by itself.** A failed payment leaves the order
 `pending`, so the guest can try again while the hold lasts. The order changes in only four places:
@@ -119,31 +119,33 @@ Two channels carry the token back, and **both** call `confirmPaymentService(toke
   token), so the browser follows with a GET that carries the session cookie this cross-site POST
   did not.
 - **Webhook** (`src/app/api/webhooks/iyzico/route.ts`): iyzico's server, independent of the
-  browser. The `X-IYZ-SIGNATURE-V3` header is checked (`verifyCheckoutWebhook`); a bad signature
-  gets `401`. It answers `200` even when iyzico could not be reached for the result (the payment
-  stays `pending`, §4); any other error answers `500` and iyzico retries.
+  browser, sent for declined payments too. The `X-IYZ-SIGNATURE-V3` header is checked
+  (`verifyCheckoutWebhook`); a bad signature gets `401`. When iyzico could not be reached for the
+  result (`isSettled: false`), or on any other error, it answers `500`, and iyzico sends it again
+  every 15 minutes, at most 3 times. An unknown token answers `200`, so it is not sent again.
 
 Neither request is trusted for the result: the service always asks iyzico itself.
 
 ### 2.4 Settle the payment: `confirmPaymentService`
 
 1. Unknown token → `null`. Payment already `succeeded` or `refunded` → nothing to do. A `failed`
-   payment **is** checked again: the guest may retry on the same iyzico page.
-2. Ask iyzico (`retrieveCheckoutForm`):
+   payment **is** checked again: the guest may retry on the same iyzico page (tested in the
+   sandbox: after a decline the page stays open, sends no callback, and the token then answers
+   `FAILURE` until a second card succeeds, after which it answers `SUCCESS`).
+2. Ask iyzico (`retrieveCheckoutForm`). The result says whether the attempt is settled
+   (`PaymentConfirmation.isSettled`), which the webhook turns into its status code:
 
-   | iyzico answers                                                                                                                            | Result                                                         |
-   | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-   | Could not be reached, or any other failure (network, malformed response, `1000` bad signature, `1001` API keys, system error, rate limit) | Nothing changes; the other channel or the cron settles it (§3) |
-   | `FAILURE`                                                                                                                                 | Payment → `failed`                                             |
-   | No payment (`5122`, or `5124` unknown token), page older than 60 min                                                                      | Payment → `failed` (abandoned, `isPaymentAbandoned`)           |
-   | No payment (`5122`, or `5124` unknown token), page younger than 60 min                                                                    | Nothing changes; the guest may still pay                       |
-   | `SUCCESS`                                                                                                                                 | Continue below                                                 |
+   | iyzico answers                                                                                                                            | Result                                                  | Settled |
+   | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------- |
+   | Could not be reached, or any other failure (network, malformed response, `1000` bad signature, `1001` API keys, system error, rate limit) | Nothing changes; the error is logged                    | no      |
+   | No payment (`5122`, or `5124` unknown token)                                                                                              | Nothing changes; the guest has not finished on the page | no      |
+   | `FAILURE`                                                                                                                                 | Payment → `failed`                                      | yes     |
+   | `SUCCESS`                                                                                                                                 | Continue below                                          | yes     |
 
    Only `5122` and `5124` are taken to mean "no payment" (`NO_PAYMENT_ERROR_CODES`,
    `src/lib/iyzico.ts`). In the sandbox, an unpaid form answers `5122` ("Gönderilen tokena ait ödeme
    bilgisi bulunamadı") from the moment it opens until at least 50 minutes later, never `5124`, and a
-   paid form still answers `SUCCESS` more than 2 days later. Any other failure is an error, so a
-   broken API key or an iyzico outage can never close a payment that may have been paid.
+   paid form still answers `SUCCESS` more than 2 days later. Any other failure is an error.
 
 3. On `SUCCESS`, the payment must match the order exactly, as read from iyzico: `fraudStatus = 1`,
    `basketId` = order id, `paidAmount` = order total, currency `TRY`.
@@ -161,80 +163,47 @@ the same lock and hold check.
 
 ---
 
-## 3. The cleanup job
+## 3. The cleanup job, and what is left to an admin
+
+### The cleanup job
 
 `GET /api/cron/expire-orders` (`src/app/api/cron/expire-orders/route.ts`), scheduled in
 `vercel.json`. The request must carry `Authorization: Bearer $CRON_SECRET` (`isCronRequest`,
-constant-time compare), otherwise `401`. It calls `expireOrdersService`:
+constant-time compare), otherwise `401`. It calls `expireOrdersService`, which runs one statement:
+`UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at <= now`.
 
-1. `UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at <= now`. First, so
-   it never waits for iyzico; the order of the steps changes nothing else, since no payment the
-   cron sees can pay an order (below).
-2. Takes up to `PAYMENT_RECONCILE_BATCH_SIZE` (100) `pending` iyzico payments created more than
-   10 minutes ago and due for a check (below): never checked first, oldest first, then the most
-   overdue. A payment that old belongs to a hold that is already over.
-3. Runs `confirmPaymentService` on each, one at a time; an error is logged and the loop goes on.
-   This closes payments whose callback and webhook never arrived or could not reach iyzico:
-   `FAILURE` and abandoned pages become `failed`, and a `SUCCESS` is given back (§4).
-4. A payment the check leaves `pending` gets its next check pushed back (below).
+It only makes the stored status match; seat counts never wait for it (§1). It is guarded, so a
+second run, or two schedulers at once, changes nothing. Schedule: daily on the Vercel Hobby plan
+(`0 3 * * *`, ±59 min); every 5 minutes (`*/5 * * * *`) once on Pro. **It never looks at
+payments.**
 
-### Retry schedule
+### Payments nothing settled
 
-Without one, a payment whose check keeps failing would stay the oldest `pending` payment and head
-every run; with 10 s timeouts, four of them use up the whole time budget and nothing behind them is
-ever checked. So every check the cron makes (`reconcilePayment`) counts in
-`payments.reconcileAttempts`, and a payment still `pending` afterwards gets `nextReconcileAt`
-(`getNextReconcileAt`): 5, 10, 20, 40, 80 … minutes later, at most 6 hours. The write is guarded by
-`status = 'pending'`, so a payment the check closed is left alone. The callback and the webhook
-ignore both columns.
+Nothing checks a payment after its callback and webhook. A payment neither could settle is left to
+an admin, on purpose: in the sandbox phase there are hardly any payments, both channels failing at
+once is rare, and a guest who paid without getting a ticket will say so. The webhook's own retries
+narrow the gap: it answers `500` while iyzico cannot be reached, so iyzico sends it again every
+15 minutes, at most 3 times (docs.iyzico.com → Advanced → Webhook). Before real money, a daily
+reconciliation against iyzico's reporting API replaces this (see `todo.md`).
 
-| Payment, by age        | Checks                                                    |
-| ---------------------- | --------------------------------------------------------- |
-| Paid, or card declined | Closed by the first check (10 min)                        |
-| Page never paid        | 10, 15, 25, 45 min, then `failed` at the fifth (85 min)   |
-| Check keeps failing    | 10, 15, 25, 45, 85, 165, 325, 645 min, then every 6 hours |
+| Case                                                                       | How it shows                                                                    |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Guest paid, but the callback and the webhook (with its retries) all failed | Payment `pending`, order `expired`; the guest says they paid and have no ticket |
+| Guest retried on the same page after a decline, then both channels failed  | Payment `failed`, order `expired`; the guest says they paid                     |
+| Giving the money back failed (§4)                                          | Payment `succeeded` on an order that is not `paid`, and an error in the logs    |
+| Guest abandoned the payment page                                           | Payment `pending` for good; harmless, it holds nothing                          |
 
-Every payment that can close on its own has closed by its fifth check, so from the sixth
-(`PAYMENT_RECONCILE_ALERT_ATTEMPTS`) each check of a payment still `pending` logs an error asking
-for a look by hand. An iyzico outage of more than about three hours logs them too, which also
-deserves a look. The schedule closes an abandoned page about 25 minutes later than
-`isPaymentAbandoned` alone would.
+### Runbook: "I paid but have no ticket"
 
-### Time budget
-
-Vercel stops a function at its time limit wherever it is. The worst place is between marking a
-payment `succeeded` and giving it back: the payment would stay `succeeded` on an unpaid order,
-waiting for a manual refund (§4). Three limits keep a run from ever reaching that point:
-
-| Limit                                | Value | Where                                     |
-| ------------------------------------ | ----- | ----------------------------------------- |
-| Every iyzico request (`AbortSignal`) | 10 s  | `REQUEST_TIMEOUT_MS`, `src/lib/iyzico.ts` |
-| No new payment is started after      | 40 s  | `PAYMENT_RECONCILE_SECONDS`               |
-| The route's `maxDuration`            | 60 s  | `src/app/api/cron/expire-orders/route.ts` |
-
-The last payment starts by 40 s and its request ends by 50 s, so a run ends before 60 s. Without
-the request timeout, fetch waits up to five minutes and the deadline, checked only between
-payments, could not help. The payments left over wait for the next run.
-
-### The cron never pays an order
-
-A payment can only be started with at least `MIN_PAYMENT_MINUTES` left on the hold, and the cron
-only picks payments older than `ORDER_HOLD_MINUTES`, so every payment it sees belongs to a hold
-that is already over. `markOrderPaid` refuses it and the money is given back. This is on purpose:
-
-- **The guest was never told the order went through.** With the callback lost they saw nothing
-  (tab closed), or the order page showing the order still waiting for payment or "Süresi doldu,
-  biletler yeniden satışa açıldı". Many will already have ordered again.
-- **The seats are no longer theirs.** A hold past `expiresAt` holds nothing (§1), so the seats may
-  have been sold since. Paying the order late would need a fresh seat count, and could still fail.
-
-Paying an order is the job of the callback and the webhook, which arrive while the hold lasts. The
-cron only closes what they left open, and a late success is given back like any payment after the
-hold.
-
-Every write is guarded by the status it changes, so a second run, or two schedulers at once,
-changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min); every 5 minutes
-(`*/5 * * * *`) once on Pro. The code assumes nothing about the frequency.
+1. Find the guest's order for the event and its payments.
+2. Look the order up at iyzico by its id, which is the payment's `conversationId` and `basketId`:
+   in the merchant panel, or `GET /v2/reporting/payment/details?paymentConversationId=<order id>`.
+   Every attempt is listed: `paymentStatus` 1 is paid, 0 is declined; `paymentRefundStatus` shows
+   whether it was given back.
+3. A paid attempt on an order that is not `paid` and not yet given back: cancel it in the panel on
+   the day of the payment, refund it after the bank's end of day. Do not mark the order paid by
+   hand: its seats may have been sold since the hold ran out.
+4. Mark our payment row `refunded`.
 
 ---
 
@@ -256,8 +225,7 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 4. Cancelled or refunded → payment `succeeded → refunded`.
 5. Anything else fails → logged, and the payment **stays `succeeded`**: the money really is still
    taken. A `succeeded` payment on an order that is not `paid` occurs in no other case, so it marks
-   a payment that needs a manual refund. Nothing retries it (the cron only reads `pending`
-   payments).
+   a payment that needs a manual refund. Nothing retries it; it is left to an admin (§3).
 
 ---
 
@@ -288,40 +256,43 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 ### Payment results
 
-| Case                                                       | What happens                                                                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Card declined                                              | Payment `failed`, order still `pending`; the page shows "Ödeme tamamlanamadı" and the guest can retry        |
-| Guest retries on the same iyzico page after a decline      | The `failed` payment is checked again and can still become `succeeded`                                       |
-| Callback and webhook arrive together                       | Both ask iyzico; the guarded update lets one settle it, the other does nothing                               |
-| Guest closes the tab after paying                          | The webhook pays the order; if the webhook is also missed, the cron gives the money back (§3)                |
-| iyzico errors while the callback or webhook asks           | Payment stays `pending`, the webhook still answers 200; the other channel or the cron settles it (§3)        |
-| Guest pays after the hold ran out                          | `markOrderPaid` refuses → money given back → payment `refunded`, order `expired`                             |
-| Paid twice (two tabs, or two pages for one order)          | The first payment pays the order; the second finds it no longer `pending` and is given back                  |
-| Guest paid on an order they then replaced or cancelled     | The order is no longer `pending` → money given back                                                          |
-| Amount, basket or currency does not match, or fraud review | Treated as a payment the order cannot take → given back                                                      |
-| Webhook with a bad or missing signature                    | `401`, nothing read                                                                                          |
-| Callback with an unknown token                             | Redirect to `/`                                                                                              |
-| Guest opens the payment page and leaves                    | Payment `pending` until a cron check finds it older than 60 min with no result → `failed` (about 85 min, §3) |
+| Case                                                       | What happens                                                                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Card declined                                              | Payment `failed`, order still `pending`; the page shows "Ödeme tamamlanamadı" and the guest can retry       |
+| Guest retries on the same iyzico page after a decline      | The `failed` payment is checked again and can still become `succeeded`                                      |
+| Callback and webhook arrive together                       | Both ask iyzico; the guarded update lets one settle it, the other does nothing                              |
+| Guest closes the tab after paying                          | The webhook pays the order; if the webhook is also lost, it is left to an admin (§3)                        |
+| iyzico errors while the callback or webhook asks           | Payment stays as it is; the webhook answers 500 and iyzico sends it again up to 3 times, then an admin (§3) |
+| Guest pays after the hold ran out                          | `markOrderPaid` refuses → money given back → payment `refunded`, order `expired`                            |
+| Paid twice (two tabs, or two pages for one order)          | The first payment pays the order; the second finds it no longer `pending` and is given back                 |
+| Guest paid on an order they then replaced or cancelled     | The order is no longer `pending` → money given back                                                         |
+| Amount, basket or currency does not match, or fraud review | Treated as a payment the order cannot take → given back                                                     |
+| Webhook with a bad or missing signature                    | `401`, nothing read                                                                                         |
+| Callback with an unknown token                             | Redirect to `/`                                                                                             |
+| Guest opens the payment page and leaves                    | Payment stays `pending`; the order expires on its own and the seats are free at once                        |
 
-### The cleanup job
+### Giving money back
 
 | Case                                                 | What happens                                                                                                                                                                         |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| More than 100 payments, or 40 s used up              | Never checked first, then the most overdue; the rest wait for the next run                                                                                                           |
-| One payment's check keeps failing                    | Checked less and less often (at most every 6 h), so it never blocks the others; from the sixth check each one logs an error for a look by hand                                       |
-| One payment throws (database error, …)               | Logged; the others are still processed                                                                                                                                               |
-| iyzico slow or unreachable during the run            | Orders are expired first; each request gives up after 10 s and the payment stays `pending`                                                                                           |
-| Late payment found after the bank's end of day       | Cancel fails, the report shows it not given back → refund                                                                                                                            |
+| Late payment, after the bank's end of day            | Cancel fails, the report shows it not given back → refund                                                                                                                            |
 | Cancel went through but its answer was lost          | The report shows `TOTALLY_REFUNDED` → payment `refunded`, no refund attempted                                                                                                        |
 | Payment already cancelled (e.g. in the iyzico panel) | The cancel answers `8514` ("Bu işlem önceden başlatıldı ve devam etmektedir"); the report shows `TOTALLY_REFUNDED` → payment `refunded`, no refund attempted (tested in the sandbox) |
-| Cron and a late webhook settle the same payment      | Guarded update: one wins, money is given back at most once                                                                                                                           |
-| Cron expires an order while the guest pays           | Both updates require `pending`; if the cron wins, the payment is given back                                                                                                          |
-| Run twice in a row                                   | The second run finds nothing to do                                                                                                                                                   |
+| iyzico hangs                                         | Every request gives up after 10 s (`REQUEST_TIMEOUT_MS`); the callback still redirects the guest                                                                                     |
+
+### The cleanup job
+
+| Case                                       | What happens                                                                |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| Cron expires an order while the guest pays | Both updates require `pending`; if the cron wins, the payment is given back |
+| Run twice in a row                         | The second run finds nothing to do                                          |
 
 ---
 
 ## 6. Known gaps
 
+- **A payment that nothing settled is not detected** (§3). It is left to an admin until a daily
+  reconciliation against iyzico's reporting API exists.
 - **Reversal that failed is not retried.** It is only logged and visible as a `succeeded` payment
   on an unpaid order. This includes a cancel that failed for a passing reason on the day of the
   payment: the refund is refused with `10223`, and nothing tries the cancel again.
@@ -329,13 +300,13 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
   for an event the host cancelled during the hold.
 - **The order page does not show a payment in progress.** When the callback arrives but iyzico
   cannot be reached, the guest is sent back to an order that still shows the "Öde" button. Paying
-  again pays the order, and the first payment is given back by the cron, but the card briefly shows
-  two charges.
+  again pays the order, and the first payment, once the webhook settles it, is given back, but the
+  card briefly shows two charges.
 - **The refund notice on the order page** ("Tutar kartınıza yansımaz") is true for a cancel, not
   for a refund, which does show on the statement.
 - **Tickets are not issued yet.** A paid order has no `tickets` rows until the QR ticket step.
 - **Local development has no webhook:** iyzico cannot reach `localhost`, so only the callback
-  arrives; call the cron route by hand to settle the rest.
+  arrives; a payment whose callback failed stays as it is.
 
 ---
 
@@ -343,7 +314,7 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 | Piece                                                                  | File                                                                                 |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Statuses, transitions, hold and abandon rules                          | `src/constants/order.ts`                                                             |
+| Statuses, transitions and hold rules                                   | `src/constants/order.ts`                                                             |
 | Order and payment services                                             | `src/services/order.ts`                                                              |
 | Queries and guarded writes                                             | `src/dal/order/{queries,mutations}.ts`                                               |
 | iyzico client (checkout, cancel, refund, reporting, webhook signature) | `src/lib/iyzico.ts`                                                                  |

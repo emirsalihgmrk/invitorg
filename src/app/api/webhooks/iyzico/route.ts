@@ -8,9 +8,10 @@ export async function POST(request: Request) {
   const token = verifyCheckoutWebhook(body, request.headers.get("x-iyz-signature-v3"));
   if (!token) return new Response(null, { status: 401 });
 
-  // When iyzico cannot be reached for the result, the service logs it and the
-  // payment stays pending for a later confirmation, so this still answers 200.
-  // Any other error answers 500 and iyzico retries.
-  await confirmPaymentService(token);
-  return new Response(null, { status: 200 });
+  // Anything but a 2xx makes iyzico send it again, every 15 minutes, at most 3
+  // times: the only retry a payment gets when iyzico could not be reached for
+  // the result, as nothing else checks payments later. An unknown token
+  // answers 200, so it is not sent again.
+  const confirmation = await confirmPaymentService(token);
+  return new Response(null, { status: confirmation && !confirmation.isSettled ? 500 : 200 });
 }
