@@ -78,6 +78,13 @@ const checkoutFormResultSchema = z.object({
   currency: z.string().optional(),
 });
 
+// The reporting API answers 401 with a numeric status on bad credentials, so
+// anything but a success with a payment list is an error.
+const paymentDetailsSchema = z.object({
+  status: z.literal("success"),
+  payments: z.array(z.object({ paymentId: z.coerce.string(), paymentRefundStatus: z.string() })),
+});
+
 const checkoutWebhookSchema = z.object({
   iyziEventType: z.string(),
   iyziPaymentId: z.union([z.string(), z.number()]),
@@ -91,25 +98,42 @@ function toPrice(amount: number): string {
   return (amount / 100).toFixed(2);
 }
 
-async function post(path: string, body: Record<string, unknown>): Promise<unknown> {
-  const json = JSON.stringify({ locale: "tr", ...body });
+// iyzico answers in a second or two. Without a limit, fetch waits up to five
+// minutes, so one hung request would outlast the cron route and stop it at any
+// point, even halfway through giving a payment back.
+const REQUEST_TIMEOUT_MS = 10_000;
+
+// The signature covers the path and the body; a GET is signed without its
+// query string (seen in the sandbox: signing it fails with errorCode 8).
+function signRequest(path: string, body: string): Record<string, string> {
   const randomKey = `${Date.now()}${randomToken(8)}`;
   const signature = createHmac("sha256", env.IYZICO_SECRET_KEY)
-    .update(randomKey + path + json)
+    .update(randomKey + path + body)
     .digest("hex");
   const authorization = Buffer.from(
     `apiKey:${env.IYZICO_API_KEY}&randomKey:${randomKey}&signature:${signature}`,
   ).toString("base64");
+  return { Authorization: `IYZWSv2 ${authorization}`, "x-iyzi-rnd": randomKey };
+}
 
+async function post(path: string, body: Record<string, unknown>): Promise<unknown> {
+  const json = JSON.stringify({ locale: "tr", ...body });
   const response = await fetch(`${env.IYZICO_BASE_URL}${path}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `IYZWSv2 ${authorization}`,
-      "x-iyzi-rnd": randomKey,
-    },
+    headers: { "Content-Type": "application/json", ...signRequest(path, json) },
     body: json,
     cache: "no-store",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  return response.json();
+}
+
+async function get(path: string, query: Record<string, string>): Promise<unknown> {
+  const search = new URLSearchParams({ locale: "tr", ...query });
+  const response = await fetch(`${env.IYZICO_BASE_URL}${path}?${search}`, {
+    headers: signRequest(path, ""),
+    cache: "no-store",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return response.json();
 }
@@ -209,11 +233,26 @@ export async function cancelPayment(paymentId: string): Promise<void> {
 }
 
 // Works after the bank's end of day too, when cancelPayment no longer does, but
-// shows on the card statement as a charge and a refund. V2 refunds the payment
-// as a whole, not per basket item.
+// shows on the card statement as a charge and a refund. Before the end of day
+// it fails with 10223 (REQUIRES_DAY_END). V2 refunds the payment as a whole,
+// not per basket item.
 export async function refundPayment(paymentId: string, amount: number): Promise<void> {
   const path = "/v2/payment/refund";
   assertSuccess(path, await post(path, { paymentId, price: toPrice(amount), currency: "TRY" }));
+}
+
+// Whether a payment has been given back in full, by a cancel or a refund. Read
+// from the reporting API, which shows a cancel within seconds.
+export async function isPaymentRefunded(paymentId: string): Promise<boolean> {
+  const path = "/v2/reporting/payment/details";
+  const data = await get(path, { paymentId });
+  const result = paymentDetailsSchema.safeParse(data);
+  if (!result.success) {
+    throw new Error(`iyzico ${path} failed: ${JSON.stringify(data).slice(0, 200)}`);
+  }
+  const payment = result.data.payments.find((item) => item.paymentId === paymentId);
+  if (!payment) throw new Error(`iyzico ${path}: payment ${paymentId} not found`);
+  return payment.paymentRefundStatus === "TOTALLY_REFUNDED";
 }
 
 // Returns the checkout token of a correctly signed Checkout Form webhook, or

@@ -167,12 +167,30 @@ the same lock and hold check.
 `vercel.json`. The request must carry `Authorization: Bearer $CRON_SECRET` (`isCronRequest`,
 constant-time compare), otherwise `401`. It calls `expireOrdersService`:
 
-1. Takes up to `PAYMENT_RECONCILE_BATCH_SIZE` (100) `pending` iyzico payments created more than
+1. `UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at <= now`. First, so
+   it never waits for iyzico; the order of the steps changes nothing else, since no payment the
+   cron sees can pay an order (below).
+2. Takes up to `PAYMENT_RECONCILE_BATCH_SIZE` (100) `pending` iyzico payments created more than
    10 minutes ago, oldest first. A payment that old belongs to a hold that is already over.
-2. Runs `confirmPaymentService` on each, one at a time; an error is logged and the loop goes on.
+3. Runs `confirmPaymentService` on each, one at a time; an error is logged and the loop goes on.
    This closes payments whose callback and webhook never arrived or could not reach iyzico:
    `FAILURE` and abandoned pages become `failed`, and a `SUCCESS` is given back (§4).
-3. `UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at <= now`.
+
+### Time budget
+
+Vercel stops a function at its time limit wherever it is. The worst place is between marking a
+payment `succeeded` and giving it back: the payment would stay `succeeded` on an unpaid order,
+waiting for a manual refund (§4). Three limits keep a run from ever reaching that point:
+
+| Limit                                | Value | Where                                     |
+| ------------------------------------ | ----- | ----------------------------------------- |
+| Every iyzico request (`AbortSignal`) | 10 s  | `REQUEST_TIMEOUT_MS`, `src/lib/iyzico.ts` |
+| No new payment is started after      | 40 s  | `PAYMENT_RECONCILE_SECONDS`               |
+| The route's `maxDuration`            | 60 s  | `src/app/api/cron/expire-orders/route.ts` |
+
+The last payment starts by 40 s and its request ends by 50 s, so a run ends before 60 s. Without
+the request timeout, fetch waits up to five minutes and the deadline, checked only between
+payments, could not help. The payments left over wait for the next run.
 
 ### The cron never pays an order
 
@@ -202,13 +220,19 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 1. **Cancel** (`/payment/cancel`): leaves no trace on the card statement, but works only until the
    bank's end of day.
-2. If that fails, **refund** (`/v2/payment/refund`) for the amount iyzico reported: works later
-   too, but shows on the statement as a charge and a refund. Skipped when iyzico reported no
-   amount.
-3. Either succeeds → payment `succeeded → refunded`.
-4. Both fail → logged, and the payment **stays `succeeded`**: the money really is still taken.
-   A `succeeded` payment on an order that is not `paid` occurs in no other case, so it marks a
-   payment that needs a manual refund. Nothing retries it (the cron only reads `pending`
+2. If that fails, **check** whether the payment was given back after all (`isPaymentRefunded`,
+   `GET /v2/reporting/payment/details`, `paymentRefundStatus = TOTALLY_REFUNDED`). A cancel can go
+   through with its answer lost (a timeout), and refunding a cancelled payment would fail and
+   leave it marked as still needing a refund. iyzico documents no error code for a cancel that came too late,
+   so the result is read rather than guessed from the error.
+3. Not given back → **refund** (`/v2/payment/refund`) for the amount iyzico reported: works after
+   the end of day, but shows on the statement as a charge and a refund. Before the end of day it
+   fails with `10223` (`REQUIRES_DAY_END`), so a cancel that failed for another reason on the same
+   day never turns into a refund. Skipped when iyzico reported no amount.
+4. Cancelled or refunded → payment `succeeded → refunded`.
+5. Anything else fails → logged, and the payment **stays `succeeded`**: the money really is still
+   taken. A `succeeded` payment on an order that is not `paid` occurs in no other case, so it marks
+   a payment that needs a manual refund. Nothing retries it (the cron only reads `pending`
    payments).
 
 ---
@@ -257,22 +281,25 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 ### The cleanup job
 
-| Case                                            | What happens                                                                              |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| More than 100 payments to check                 | Oldest first; the rest wait for the next run                                              |
-| One payment throws (database error, …)          | Logged; the others are still processed                                                    |
-| iyzico unreachable during the run               | Those payments stay `pending`; orders still expire (freeing seats never waits for iyzico) |
-| Late payment found the next day                 | Cancel fails after the bank's end of day → refund                                         |
-| Cron and a late webhook settle the same payment | Guarded update: one wins, money is given back at most once                                |
-| Cron expires an order while the guest pays      | Both updates require `pending`; if the cron wins, the payment is given back               |
-| Run twice in a row                              | The second run finds nothing to do                                                        |
+| Case                                                 | What happens                                                                                                                                                                         |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| More than 100 payments, or 40 s used up              | Oldest first; the rest wait for the next run                                                                                                                                         |
+| One payment throws (database error, …)               | Logged; the others are still processed                                                                                                                                               |
+| iyzico slow or unreachable during the run            | Orders are expired first; each request gives up after 10 s and the payment stays `pending`                                                                                           |
+| Late payment found after the bank's end of day       | Cancel fails, the report shows it not given back → refund                                                                                                                            |
+| Cancel went through but its answer was lost          | The report shows `TOTALLY_REFUNDED` → payment `refunded`, no refund attempted                                                                                                        |
+| Payment already cancelled (e.g. in the iyzico panel) | The cancel answers `8514` ("Bu işlem önceden başlatıldı ve devam etmektedir"); the report shows `TOTALLY_REFUNDED` → payment `refunded`, no refund attempted (tested in the sandbox) |
+| Cron and a late webhook settle the same payment      | Guarded update: one wins, money is given back at most once                                                                                                                           |
+| Cron expires an order while the guest pays           | Both updates require `pending`; if the cron wins, the payment is given back                                                                                                          |
+| Run twice in a row                                   | The second run finds nothing to do                                                                                                                                                   |
 
 ---
 
 ## 6. Known gaps
 
 - **Reversal that failed is not retried.** It is only logged and visible as a `succeeded` payment
-  on an unpaid order.
+  on an unpaid order. This includes a cancel that failed for a passing reason on the day of the
+  payment: the refund is refused with `10223`, and nothing tries the cancel again.
 - **The event's status is not checked again at payment time.** A guest holding seats can still pay
   for an event the host cancelled during the hold.
 - **The order page does not show a payment in progress.** When the callback arrives but iyzico
@@ -289,14 +316,14 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 ## 7. Code map
 
-| Piece                                                       | File                                                                                 |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Statuses, transitions, hold and abandon rules               | `src/constants/order.ts`                                                             |
-| Order and payment services                                  | `src/services/order.ts`                                                              |
-| Queries and guarded writes                                  | `src/dal/order/{queries,mutations}.ts`                                               |
-| iyzico client (checkout, cancel, refund, webhook signature) | `src/lib/iyzico.ts`                                                                  |
-| Cron secret check                                           | `src/lib/cron.ts`                                                                    |
-| Callback / webhook / cron routes                            | `src/app/api/{payments/iyzico/callback,webhooks/iyzico,cron/expire-orders}/route.ts` |
-| Server actions                                              | `src/actions/order.ts`                                                               |
-| Order page                                                  | `src/app/orders/[orderId]/`                                                          |
-| Schedule                                                    | `vercel.json`                                                                        |
+| Piece                                                                  | File                                                                                 |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Statuses, transitions, hold and abandon rules                          | `src/constants/order.ts`                                                             |
+| Order and payment services                                             | `src/services/order.ts`                                                              |
+| Queries and guarded writes                                             | `src/dal/order/{queries,mutations}.ts`                                               |
+| iyzico client (checkout, cancel, refund, reporting, webhook signature) | `src/lib/iyzico.ts`                                                                  |
+| Cron secret check                                                      | `src/lib/cron.ts`                                                                    |
+| Callback / webhook / cron routes                                       | `src/app/api/{payments/iyzico/callback,webhooks/iyzico,cron/expire-orders}/route.ts` |
+| Server actions                                                         | `src/actions/order.ts`                                                               |
+| Order page                                                             | `src/app/orders/[orderId]/`                                                          |
+| Schedule                                                               | `vercel.json`                                                                        |

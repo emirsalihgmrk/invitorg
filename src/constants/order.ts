@@ -25,9 +25,13 @@ export function isPaymentAbandoned(createdAt: Date, now: Date): boolean {
   return now.getTime() - createdAt.getTime() >= PAYMENT_ABANDON_MINUTES * 60_000;
 }
 
-// Payments the cleanup job asks iyzico about in one run, one request each, so
-// a backlog never runs past the function's time limit; the rest wait a run.
+// Payments the cleanup job reads in one run; the rest wait a run.
 export const PAYMENT_RECONCILE_BATCH_SIZE = 100;
+
+// The cleanup job starts no new payment after this many seconds. With iyzico's
+// 10 second request timeout, the last one ends well within the cron route's
+// maxDuration (60), so the run is never stopped halfway through a payment.
+export const PAYMENT_RECONCILE_SECONDS = 40;
 
 // The platform's cut of each sale; the rest goes to the host's iyzico
 // sub-merchant account.

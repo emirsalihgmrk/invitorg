@@ -11,6 +11,7 @@ import {
   MIN_PAYMENT_MINUTES,
   ORDER_HOLD_MINUTES,
   PAYMENT_RECONCILE_BATCH_SIZE,
+  PAYMENT_RECONCILE_SECONDS,
 } from "@/constants/order";
 import {
   createOrder,
@@ -35,6 +36,7 @@ import { isUuid } from "@/lib/ids";
 import {
   cancelPayment,
   initializeCheckoutForm,
+  isPaymentRefunded,
   refundPayment,
   retrieveCheckoutForm,
 } from "@/lib/iyzico";
@@ -77,11 +79,16 @@ async function markOrderPaid(order: PaymentDetail["order"], tx: Transaction): Pr
 
 // Gives back a payment the order cannot take. A cancel leaves no trace on the
 // card statement but works only until the bank's end of day; after that the
-// payment can only be refunded, which needs the amount.
+// payment can only be refunded, which needs the amount. iyzico documents no
+// error code for a cancel that came too late, and a cancel can go through with
+// its answer lost (a timeout), so a failed cancel is checked before refunding.
+// A refund before the end of day fails (10223), so a cancel that failed for
+// another reason is never turned into a refund on the card statement.
 async function reversePayment(paymentId: string, amount: number | null): Promise<void> {
   try {
     await cancelPayment(paymentId);
   } catch (error) {
+    if (await isPaymentRefunded(paymentId)) return;
     if (amount === null) throw error;
     await refundPayment(paymentId, amount);
   }
@@ -358,20 +365,25 @@ export async function confirmPaymentService(token: string): Promise<string | nul
 }
 
 // Run by the cron route, which has verified the cron secret, so there is no
-// session. Closes the checkouts whose callback and webhook never arrived or
-// could not reach iyzico, then closes the holds that are over. Safe at any
-// frequency: every write is guarded by the status it changes.
+// session. Closes the holds that are over, then the checkouts whose callback
+// and webhook never arrived or could not reach iyzico. Safe at any frequency:
+// every write is guarded by the status it changes.
 export async function expireOrdersService(): Promise<void> {
   const now = new Date();
+  // First, so it never waits for iyzico. The order makes no difference to the
+  // payments below: none of them can pay an order whose hold is over.
+  await updateOrders({ expiresBefore: now }, "pending", { status: "expired" });
+
   // A payment this old belongs to a hold that is already over, so a success
   // found here is given back, never paid: the guest was never told the order
   // went through, and the seats may have been sold since.
   const payments = await getPaymentsService(new Date(now.getTime() - ORDER_HOLD_MINUTES * 60_000));
+  const deadline = now.getTime() + PAYMENT_RECONCILE_SECONDS * 1000;
   for (const { providerRef } of payments) {
+    if (Date.now() >= deadline) break;
     // One at a time, and one failure never stops the rest.
     await confirmPaymentService(providerRef).catch((error: unknown) => {
       console.error(error);
     });
   }
-  await updateOrders({ expiresBefore: now }, "pending", { status: "expired" });
 }
