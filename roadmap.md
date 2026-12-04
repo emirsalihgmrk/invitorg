@@ -153,12 +153,12 @@ WaitlistEntry(id, eventId, userId, position)
 - [x] Host paneli (liste ve detay)
 - [x] **Çıktı:** Host etkinlik oluşturup link paylaşabiliyor
 
-**Hafta 5-6: Sipariş ve ödeme**
+**Hafta 5-6: Sipariş ve ödeme** ✅
 
 - [x] Sepet/sipariş akışı, geçici rezervasyon (hold)
 - [x] Ödeme sağlayıcı entegrasyonu (sandbox), webhook
 - [x] Süresi dolan rezervasyon temizliği (cron)
-- [ ] **Çıktı:** Misafir sandbox ödemesiyle bilet alabiliyor
+- [x] **Çıktı:** Misafir sandbox ödemesiyle bilet alabiliyor
 
 **Hafta 7: QR bilet**
 
@@ -207,7 +207,7 @@ WaitlistEntry(id, eventId, userId, position)
 | ----- | ----------------------------------------- |
 | 2 ✅  | İskelet uygulama deploy edildi            |
 | 4 ✅  | Etkinlik oluşturma ve yayın çalışıyor     |
-| 6     | Sandbox ödeme çalışıyor                   |
+| 6 ✅  | Sandbox ödeme çalışıyor                   |
 | **8** | **MVP tamam: ödeme → QR → check-in**      |
 | 10    | Farklılaştırıcı özellikler tamam          |
 | 11    | Pilot etkinlik ve kullanıcı testi yapıldı |
