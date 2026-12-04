@@ -17,7 +17,9 @@ export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | 
   ticketType: Pick<TicketTypeRow, "name">;
 };
 
-export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
+export type Payment = Pick<PaymentRow, "providerRef">;
+
+export type PaymentDetail = Pick<PaymentRow, "id" | "status" | "createdAt"> & {
   order: Pick<OrderRow, "id" | "total" | "expiresAt"> & {
     items: Pick<OrderItemRow, "ticketTypeId">[];
   };
@@ -49,6 +51,10 @@ export type CreateOrderItemInput = z.infer<typeof createOrderItemSchema>;
 
 export const updateOrderSchema = createOrderRowSchema.pick({ status: true }).partial();
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
+
+// Which orders updateOrders changes: one guest's orders for an event, or every
+// order whose hold ends before a time. A union, so it can never be empty.
+export type OrderFilter = { userId: string; eventId: string } | { expiresBefore: Date };
 
 export const createPaymentSchema = createPaymentRowSchema.pick({
   provider: true,

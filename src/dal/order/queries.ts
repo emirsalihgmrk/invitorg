@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
 
-import type { PaymentProvider } from "@/constants/order";
+import type { PaymentProvider, PaymentStatus } from "@/constants/order";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
 import { orderItemsTable, ordersTable, paymentsTable, ticketTypesTable } from "@/db/schema";
 import type { TicketType } from "@/schemas/event";
-import type { HeldOrderItem, OrderDetail, PaymentDetail } from "@/schemas/order";
+import type { HeldOrderItem, OrderDetail, Payment, PaymentDetail } from "@/schemas/order";
 
 export async function getOrder(orderId: string): Promise<OrderDetail | undefined> {
   return db.query.ordersTable.findFirst({
@@ -27,7 +27,7 @@ export async function getPayment(
   providerRef: string,
 ): Promise<PaymentDetail | undefined> {
   return db.query.paymentsTable.findFirst({
-    columns: { id: true, status: true },
+    columns: { id: true, status: true, createdAt: true },
     where: and(eq(paymentsTable.provider, provider), eq(paymentsTable.providerRef, providerRef)),
     with: {
       order: {
@@ -35,6 +35,24 @@ export async function getPayment(
         with: { items: { columns: { ticketTypeId: true } } },
       },
     },
+  });
+}
+
+export async function getPayments(
+  provider: PaymentProvider,
+  status: PaymentStatus,
+  createdBefore: Date,
+  limit: number,
+): Promise<Payment[]> {
+  return db.query.paymentsTable.findMany({
+    columns: { providerRef: true },
+    where: and(
+      eq(paymentsTable.provider, provider),
+      eq(paymentsTable.status, status),
+      lt(paymentsTable.createdAt, createdBefore),
+    ),
+    orderBy: asc(paymentsTable.createdAt),
+    limit,
   });
 }
 

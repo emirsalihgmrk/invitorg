@@ -157,7 +157,7 @@ WaitlistEntry(id, eventId, userId, position)
 
 - [x] Sepet/sipariş akışı, geçici rezervasyon (hold)
 - [x] Ödeme sağlayıcı entegrasyonu (sandbox), webhook
-- [ ] Süresi dolan rezervasyon temizliği (cron)
+- [x] Süresi dolan rezervasyon temizliği (cron)
 - [ ] **Çıktı:** Misafir sandbox ödemesiyle bilet alabiliyor
 
 **Hafta 7: QR bilet**

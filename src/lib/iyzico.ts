@@ -43,8 +43,9 @@ interface CheckoutForm {
 }
 
 interface CheckoutFormResult {
-  // SUCCESS or FAILURE once the guest has finished on the payment page.
-  paymentStatus: string;
+  // SUCCESS or FAILURE once the guest has finished on the payment page; null
+  // when iyzico answers without one (an unfinished, expired or unknown form).
+  paymentStatus: string | null;
   // 1 approved, 0 in review, -1 rejected.
   fraudStatus: number | null;
   paymentId: string | null;
@@ -160,10 +161,22 @@ export async function initializeCheckoutForm(input: CheckoutFormInput): Promise<
 export async function retrieveCheckoutForm(token: string): Promise<CheckoutFormResult> {
   const path = "/payment/iyzipos/checkoutform/auth/ecom/detail";
   const data = await post(path, { token });
-  // A declined card is still a result (status "failure" with a paymentStatus);
-  // only a response without one, such as an unknown token, is an error.
+  // A declined card is still a result (status "failure" with a paymentStatus),
+  // and so is a failure without one: iyzico has answered that nothing was paid.
+  // Only a response iyzico did not answer properly is an error.
   const result = checkoutFormResultSchema.safeParse(data);
   if (!result.success) {
+    if (responseSchema.safeParse(data).data?.status === "failure") {
+      return {
+        paymentStatus: null,
+        fraudStatus: null,
+        paymentId: null,
+        basketId: null,
+        paidAmount: null,
+        currency: null,
+        raw: data,
+      };
+    }
     assertSuccess(path, data);
     throw result.error;
   }
@@ -183,6 +196,14 @@ export async function retrieveCheckoutForm(token: string): Promise<CheckoutFormR
 export async function cancelPayment(paymentId: string): Promise<void> {
   const path = "/payment/cancel";
   assertSuccess(path, await post(path, { paymentId }));
+}
+
+// Works after the bank's end of day too, when cancelPayment no longer does, but
+// shows on the card statement as a charge and a refund. V2 refunds the payment
+// as a whole, not per basket item.
+export async function refundPayment(paymentId: string, amount: number): Promise<void> {
+  const path = "/v2/payment/refund";
+  assertSuccess(path, await post(path, { paymentId, price: toPrice(amount), currency: "TRY" }));
 }
 
 // Returns the checkout token of a correctly signed Checkout Form webhook, or

@@ -89,7 +89,14 @@ seat cannot be sold twice. `payments` has one row per checkout attempt (`provide
 checkout token, unique per provider); the callback and the webhook both confirm through a guarded
 status update on that row, so a repeated confirmation never pays an order twice. A successful
 payment the order can no longer take (hold over, or already paid by another attempt) is cancelled
-at iyzico and marked `refunded`. Raw provider payloads are kept in `rawPayload`.
+at iyzico (refunded once the bank's end of day has passed) and marked `refunded`. Raw provider
+payloads are kept in `rawPayload`.
+
+A cron job (`/api/cron/expire-orders`, scheduled in `vercel.json`: daily on the Hobby plan, every
+5 minutes once on Pro) first closes `pending` payments whose callback and webhook never arrived,
+marking abandoned checkouts `failed`, then marks pending orders past `expiresAt` as `expired`. It
+never pays an order: every payment it sees belongs to a hold that is over, so a late success is
+given back. Seat counts never wait for it: they already ignore expired holds.
 
 A paid order issues one `tickets` row per seat. The QR code carries only `qrToken` (from
 `randomToken()`), never personal data. Check-in is a single guarded update (`SET checked_in_at =
@@ -111,5 +118,6 @@ sub-merchant, `IYZICO_SUB_MERCHANT_KEY` is used for every event.
 `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
 `RESEND_API_KEY` (optional: without it, emails and sign-in codes are printed to the server console),
 `EMAIL_FROM`, `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_BASE_URL` (must be the sandbox URL),
-`IYZICO_SUB_MERCHANT_KEY` (a test sub-merchant that stands in for every host).
+`IYZICO_SUB_MERCHANT_KEY` (a test sub-merchant that stands in for every host), `CRON_SECRET`
+(the Bearer token Vercel Cron sends).
 All are validated in `src/env.ts`; see `.env.example`.

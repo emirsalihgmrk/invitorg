@@ -18,6 +18,8 @@ const envSchema = z.object({
   // sub-merchant. One test sub-merchant stands in for every host until hosts
   // onboard their own.
   IYZICO_SUB_MERCHANT_KEY: z.string().min(1),
+  // Vercel Cron sends it as `Authorization: Bearer …`; any other scheduler must too.
+  CRON_SECRET: z.string().min(16),
 });
 
 const parsed = envSchema.safeParse(process.env);

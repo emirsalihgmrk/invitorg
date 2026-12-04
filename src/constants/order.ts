@@ -3,7 +3,7 @@ export const ORDER_STATUSES = ["pending", "paid", "expired", "cancelled", "refun
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 // One payment row per checkout attempt: `pending` while the payment page is
-// open, `refunded` when a payment that came too late was cancelled.
+// open, `refunded` when a payment that came too late was cancelled or refunded.
 export const PAYMENT_STATUSES = ["pending", "succeeded", "failed", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -16,6 +16,18 @@ export const ORDER_HOLD_MINUTES = 10;
 // A payment started with less of the hold left would likely finish after it
 // and be refunded.
 export const MIN_PAYMENT_MINUTES = 2;
+
+// An iyzico checkout token lives about 30 minutes; past twice that the payment
+// page can no longer be paid, so an unfinished checkout has been abandoned.
+const PAYMENT_ABANDON_MINUTES = 60;
+
+export function isPaymentAbandoned(createdAt: Date, now: Date): boolean {
+  return now.getTime() - createdAt.getTime() >= PAYMENT_ABANDON_MINUTES * 60_000;
+}
+
+// Payments the cleanup job asks iyzico about in one run, one request each, so
+// a backlog never runs past the function's time limit; the rest wait a run.
+export const PAYMENT_RECONCILE_BATCH_SIZE = 100;
 
 // The platform's cut of each sale; the rest goes to the host's iyzico
 // sub-merchant account.

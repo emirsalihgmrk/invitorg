@@ -7,8 +7,10 @@ import {
   canChangeOrderStatus,
   getHostShare,
   isOrderHoldExpired,
+  isPaymentAbandoned,
   MIN_PAYMENT_MINUTES,
   ORDER_HOLD_MINUTES,
+  PAYMENT_RECONCILE_BATCH_SIZE,
 } from "@/constants/order";
 import {
   createOrder,
@@ -18,18 +20,30 @@ import {
   updateOrders,
   updatePayment,
 } from "@/dal/order/mutations";
-import { getOrder, getOrderItems, getPayment, lockTicketTypes } from "@/dal/order/queries";
+import {
+  getOrder,
+  getOrderItems,
+  getPayment,
+  getPayments,
+  lockTicketTypes,
+} from "@/dal/order/queries";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
 import { env } from "@/env";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
-import { cancelPayment, initializeCheckoutForm, retrieveCheckoutForm } from "@/lib/iyzico";
+import {
+  cancelPayment,
+  initializeCheckoutForm,
+  refundPayment,
+  retrieveCheckoutForm,
+} from "@/lib/iyzico";
 import { placeOrderSchema } from "@/schemas/order";
 import type {
   CreateOrderItemInput,
   HeldOrderItem,
   OrderDetail,
+  Payment,
   PaymentDetail,
   PlaceOrderInput,
   TicketTypeAvailability,
@@ -59,6 +73,18 @@ async function markOrderPaid(order: PaymentDetail["order"], tx: Transaction): Pr
   );
   if (isOrderHoldExpired("pending", order.expiresAt, new Date())) return false;
   return (await updateOrder(order.id, "pending", { status: "paid" }, tx)) !== undefined;
+}
+
+// Gives back a payment the order cannot take. A cancel leaves no trace on the
+// card statement but works only until the bank's end of day; after that the
+// payment can only be refunded, which needs the amount.
+async function reversePayment(paymentId: string, amount: number | null): Promise<void> {
+  try {
+    await cancelPayment(paymentId);
+  } catch (error) {
+    if (amount === null) throw error;
+    await refundPayment(paymentId, amount);
+  }
 }
 
 // Only a live hold can be paid or confirmed.
@@ -109,6 +135,12 @@ export const getOrderService = cache(async (orderId: string): Promise<OrderDetai
 const getPaymentService = cache(async (token: string): Promise<PaymentDetail | null> => {
   const payment = await getPayment("iyzico", token);
   return payment ?? null;
+});
+
+// For the cleanup job, which has no session either: it only hands the tokens
+// to confirmPaymentService, so nothing read here reaches anyone.
+const getPaymentsService = cache(async (createdBefore: Date): Promise<Payment[]> => {
+  return getPayments("iyzico", "pending", createdBefore, PAYMENT_RECONCILE_BATCH_SIZE);
 });
 
 // A snapshot for the ticket picker; placeOrderService checks again under lock.
@@ -163,7 +195,12 @@ export async function placeOrderService(
 
     // One hold per guest and event: a new checkout replaces the previous one,
     // whose seats are counted as free below. A failed checkout rolls this back.
-    await updateOrders(user.id, event.id, "pending", { status: "cancelled" }, tx);
+    await updateOrders(
+      { userId: user.id, eventId: event.id },
+      "pending",
+      { status: "cancelled" },
+      tx,
+    );
 
     const now = new Date();
     const held = countHeldSeats(await getOrderItems(ticketTypeIds, now, tx));
@@ -258,11 +295,11 @@ export async function confirmFreeOrderService(orderId: string): Promise<void> {
   if (!isPaid) throw new AppError("Bu sipariş artık onaylanamaz");
 }
 
-// Records the result of a checkout attempt. Called by the payment callback and
-// the webhook, possibly both at once and more than once, so only the call that
-// moves the payment row out of its status acts. Returns the order id, or null
-// for an unknown token. No session: neither caller carries one, and the result
-// is read from iyzico rather than taken from the request.
+// Records the result of a checkout attempt. Called by the payment callback, the
+// webhook and the cleanup job, possibly at once and more than once, so only the
+// call that moves the payment row out of its status acts. Returns the order id,
+// or null for an unknown token. No session: no caller carries one, and the
+// result is read from iyzico rather than taken from the request.
 export async function confirmPaymentService(token: string): Promise<string | null> {
   const payment = await getPaymentService(token);
   if (!payment) return null;
@@ -274,11 +311,14 @@ export async function confirmPaymentService(token: string): Promise<string | nul
     console.error(error);
     return null;
   });
-  // On a provider error the payment stays pending; the other channel or a
-  // later call settles it. Any other status means the guest has not finished
-  // on the payment page.
+  // On a provider error the payment stays pending; the other channel or the
+  // cleanup job settles it. Any other status means the guest has not finished
+  // on the payment page, which is final once the page can no longer be paid.
   if (!result) return order.id;
-  if (result.paymentStatus === "FAILURE") {
+  if (
+    result.paymentStatus === "FAILURE" ||
+    (result.paymentStatus !== "SUCCESS" && isPaymentAbandoned(payment.createdAt, new Date()))
+  ) {
     await updatePayment(payment.id, payment.status, { status: "failed", rawPayload: result.raw });
     return order.id;
   }
@@ -303,11 +343,11 @@ export async function confirmPaymentService(token: string): Promise<string | nul
   });
 
   // A payment the order cannot take (the hold is over, or another attempt paid
-  // it) is cancelled. Outside the transaction, so a slow provider call never
+  // it) is given back. Outside the transaction, so a slow provider call never
   // holds the seat locks.
   if (mustCancel && result.paymentId) {
     try {
-      await cancelPayment(result.paymentId);
+      await reversePayment(result.paymentId, result.paidAmount);
       await updatePayment(payment.id, "succeeded", { status: "refunded" });
     } catch (error) {
       // Left as succeeded on an unpaid order, which shows it needs a manual refund.
@@ -315,4 +355,23 @@ export async function confirmPaymentService(token: string): Promise<string | nul
     }
   }
   return order.id;
+}
+
+// Run by the cron route, which has verified the cron secret, so there is no
+// session. Closes the checkouts whose callback and webhook never arrived or
+// could not reach iyzico, then closes the holds that are over. Safe at any
+// frequency: every write is guarded by the status it changes.
+export async function expireOrdersService(): Promise<void> {
+  const now = new Date();
+  // A payment this old belongs to a hold that is already over, so a success
+  // found here is given back, never paid: the guest was never told the order
+  // went through, and the seats may have been sold since.
+  const payments = await getPaymentsService(new Date(now.getTime() - ORDER_HOLD_MINUTES * 60_000));
+  for (const { providerRef } of payments) {
+    // One at a time, and one failure never stops the rest.
+    await confirmPaymentService(providerRef).catch((error: unknown) => {
+      console.error(error);
+    });
+  }
+  await updateOrders({ expiresBefore: now }, "pending", { status: "expired" });
 }

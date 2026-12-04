@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, lte } from "drizzle-orm";
 
 import type { OrderStatus, PaymentStatus } from "@/constants/order";
 import { db } from "@/db";
@@ -8,6 +8,7 @@ import type {
   CreateOrderInput,
   CreateOrderItemInput,
   CreatePaymentInput,
+  OrderFilter,
   UpdateOrderInput,
   UpdatePaymentInput,
 } from "@/schemas/order";
@@ -78,10 +79,9 @@ export async function updatePayment(
   return row;
 }
 
-// Updates every order of a user for one event that is in `fromStatus`.
+// Updates every order that matches the filter and is in `fromStatus`.
 export async function updateOrders(
-  userId: string,
-  eventId: string,
+  filter: OrderFilter,
   fromStatus: OrderStatus,
   input: UpdateOrderInput,
   tx?: Transaction,
@@ -92,8 +92,9 @@ export async function updateOrders(
     .set(input)
     .where(
       and(
-        eq(ordersTable.userId, userId),
-        eq(ordersTable.eventId, eventId),
+        "expiresBefore" in filter
+          ? lte(ordersTable.expiresAt, filter.expiresBefore)
+          : and(eq(ordersTable.userId, filter.userId), eq(ordersTable.eventId, filter.eventId)),
         eq(ordersTable.status, fromStatus),
       ),
     );

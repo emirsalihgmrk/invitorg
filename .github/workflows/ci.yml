@@ -20,6 +20,7 @@ jobs:
       IYZICO_SECRET_KEY: ci
       IYZICO_BASE_URL: https://sandbox-api.iyzipay.com
       IYZICO_SUB_MERCHANT_KEY: ci
+      CRON_SECRET: ci-cron-secret-ci-cron-secret
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
