@@ -16,6 +16,7 @@ import {
   createPayment,
   updateOrder,
   updateOrders,
+  updateOrdersByExpiry,
   updatePayment,
 } from "@/dal/order/mutations";
 import { getOrder, getOrderItems, getPayment, lockTicketTypes } from "@/dal/order/queries";
@@ -187,12 +188,7 @@ export async function placeOrderService(
 
     // One hold per guest and event: a new checkout replaces the previous one,
     // whose seats are counted as free below. A failed checkout rolls this back.
-    await updateOrders(
-      { userId: user.id, eventId: event.id },
-      "pending",
-      { status: "cancelled" },
-      tx,
-    );
+    await updateOrders(user.id, event.id, "pending", { status: "cancelled" }, tx);
 
     const now = new Date();
     const held = countHeldSeats(await getOrderItems(ticketTypeIds, now, tx));
@@ -354,5 +350,5 @@ export async function confirmPaymentService(token: string): Promise<PaymentConfi
 // and webhook both failed is left to an admin. Guarded, so safe at any
 // frequency.
 export async function expireOrdersService(): Promise<void> {
-  await updateOrders({ expiresBefore: new Date() }, "pending", { status: "expired" });
+  await updateOrdersByExpiry(new Date(), "pending", { status: "expired" });
 }

@@ -50,10 +50,6 @@ export type CreateOrderItemInput = z.infer<typeof createOrderItemSchema>;
 export const updateOrderSchema = createOrderRowSchema.pick({ status: true }).partial();
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
 
-// Which orders updateOrders changes: one guest's orders for an event, or every
-// order whose hold ends before a time. A union, so it can never be empty.
-export type OrderFilter = { userId: string; eventId: string } | { expiresBefore: Date };
-
 export const createPaymentSchema = createPaymentRowSchema.pick({
   provider: true,
   providerRef: true,

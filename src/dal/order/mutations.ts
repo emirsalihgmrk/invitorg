@@ -8,7 +8,6 @@ import type {
   CreateOrderInput,
   CreateOrderItemInput,
   CreatePaymentInput,
-  OrderFilter,
   UpdateOrderInput,
   UpdatePaymentInput,
 } from "@/schemas/order";
@@ -79,9 +78,10 @@ export async function updatePayment(
   return row;
 }
 
-// Updates every order that matches the filter and is in `fromStatus`.
+// Updates a guest's orders for an event that are in `fromStatus`.
 export async function updateOrders(
-  filter: OrderFilter,
+  userId: string,
+  eventId: string,
   fromStatus: OrderStatus,
   input: UpdateOrderInput,
   tx?: Transaction,
@@ -92,10 +92,24 @@ export async function updateOrders(
     .set(input)
     .where(
       and(
-        "expiresBefore" in filter
-          ? lte(ordersTable.expiresAt, filter.expiresBefore)
-          : and(eq(ordersTable.userId, filter.userId), eq(ordersTable.eventId, filter.eventId)),
+        eq(ordersTable.userId, userId),
+        eq(ordersTable.eventId, eventId),
         eq(ordersTable.status, fromStatus),
       ),
     );
+}
+
+// Updates every order in `fromStatus` whose hold has ended by `now`, the rule
+// of isOrderHoldExpired.
+export async function updateOrdersByExpiry(
+  now: Date,
+  fromStatus: OrderStatus,
+  input: UpdateOrderInput,
+  tx?: Transaction,
+): Promise<void> {
+  const executor = tx ?? db;
+  await executor
+    .update(ordersTable)
+    .set(input)
+    .where(and(lte(ordersTable.expiresAt, now), eq(ordersTable.status, fromStatus)));
 }
