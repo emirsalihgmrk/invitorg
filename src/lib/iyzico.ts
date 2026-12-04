@@ -61,6 +61,12 @@ const responseSchema = z.object({
   errorMessage: z.string().optional(),
 });
 
+// The only failures that tell us a checkout form has no payment, seen in the
+// sandbox: 5122 for a form not paid (yet), at any age; 5124 for a token iyzico
+// does not know. Every other failure (bad signature, API keys, system error,
+// rate limit) says nothing about the payment.
+const NO_PAYMENT_ERROR_CODES = ["5122", "5124"];
+
 const checkoutFormSchema = z.object({ token: z.string(), paymentPageUrl: z.url() });
 
 const checkoutFormResultSchema = z.object({
@@ -162,11 +168,15 @@ export async function retrieveCheckoutForm(token: string): Promise<CheckoutFormR
   const path = "/payment/iyzipos/checkoutform/auth/ecom/detail";
   const data = await post(path, { token });
   // A declined card is still a result (status "failure" with a paymentStatus),
-  // and so is a failure without one: iyzico has answered that nothing was paid.
-  // Only a response iyzico did not answer properly is an error.
+  // and so is a failure that says the form has no payment. Any other failure is
+  // an error, so a payment is never closed on an answer that proves nothing.
   const result = checkoutFormResultSchema.safeParse(data);
   if (!result.success) {
-    if (responseSchema.safeParse(data).data?.status === "failure") {
+    const response = responseSchema.safeParse(data).data;
+    if (
+      response?.status === "failure" &&
+      NO_PAYMENT_ERROR_CODES.includes(response.errorCode ?? "")
+    ) {
       return {
         paymentStatus: null,
         fraudStatus: null,

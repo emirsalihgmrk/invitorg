@@ -131,13 +131,19 @@ Neither request is trusted for the result: the service always asks iyzico itself
    payment **is** checked again: the guest may retry on the same iyzico page.
 2. Ask iyzico (`retrieveCheckoutForm`):
 
-   | iyzico answers                                     | Result                                                         |
-   | -------------------------------------------------- | -------------------------------------------------------------- |
-   | Could not be reached (network, malformed response) | Nothing changes; the other channel or the cron settles it (§3) |
-   | `FAILURE`                                          | Payment → `failed`                                             |
-   | No payment status, page older than 60 min          | Payment → `failed` (abandoned, `isPaymentAbandoned`)           |
-   | No payment status, page younger than 60 min        | Nothing changes; the guest may still pay                       |
-   | `SUCCESS`                                          | Continue below                                                 |
+   | iyzico answers                                                                                                                            | Result                                                         |
+   | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+   | Could not be reached, or any other failure (network, malformed response, `1000` bad signature, `1001` API keys, system error, rate limit) | Nothing changes; the other channel or the cron settles it (§3) |
+   | `FAILURE`                                                                                                                                 | Payment → `failed`                                             |
+   | No payment (`5122`, or `5124` unknown token), page older than 60 min                                                                      | Payment → `failed` (abandoned, `isPaymentAbandoned`)           |
+   | No payment (`5122`, or `5124` unknown token), page younger than 60 min                                                                    | Nothing changes; the guest may still pay                       |
+   | `SUCCESS`                                                                                                                                 | Continue below                                                 |
+
+   Only `5122` and `5124` are taken to mean "no payment" (`NO_PAYMENT_ERROR_CODES`,
+   `src/lib/iyzico.ts`). In the sandbox, an unpaid form answers `5122` ("Gönderilen tokena ait ödeme
+   bilgisi bulunamadı") from the moment it opens until at least 50 minutes later, never `5124`, and a
+   paid form still answers `SUCCESS` more than 2 days later. Any other failure is an error, so a
+   broken API key or an iyzico outage can never close a payment that may have been paid.
 
 3. On `SUCCESS`, the payment must match the order exactly, as read from iyzico: `fraudStatus = 1`,
    `basketId` = order id, `paidAmount` = order total, currency `TRY`.
@@ -267,10 +273,6 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 - **Reversal that failed is not retried.** It is only logged and visible as a `succeeded` payment
   on an unpaid order.
-- **"No payment status" is taken as final for any iyzico `failure` answer** on a page older than
-  60 minutes. An unknown token answers `errorCode 5124` ("token bulunamadı"); a transient iyzico
-  error answering the same way would wrongly mark a payment `failed`. To narrow once the code for
-  a really abandoned page has been seen in the sandbox.
 - **The event's status is not checked again at payment time.** A guest holding seats can still pay
   for an event the host cancelled during the hold.
 - **The order page does not show a payment in progress.** When the callback arrives but iyzico

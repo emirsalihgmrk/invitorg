@@ -5,16 +5,15 @@
 
 ## Yüksek
 
-- [ ] **iyzico hata yanıtı "ödenmedi" sayılıyor** (`src/lib/iyzico.ts:169`). `paymentStatus`
-      içermeyen her `status: failure` yanıtı (sistem hatası, yanlış anahtar, rate limit) "hiçbir şey
-      ödenmedi" diye dönüyor; 60 dakikadan eski ödeme `failed` olur ve cron `failed` ödemeleri bir
-      daha okumaz. Gerçekten çekilmiş para ne bilete ne iadeye döner. Yalnızca terk edilmiş sayfanın
-      hata kodu (`5124` "token bulunamadı", sandbox'ta doğrulanmalı) final sayılmalı; diğerleri hata
-      olarak fırlatılıp ödeme `pending` kalmalı.
+- [x] **iyzico hata yanıtı "ödenmedi" sayılıyor** (`src/lib/iyzico.ts`). Sandbox'ta denendi:
+      ödenmemiş sayfa her yaşta `5122`, bilinmeyen token `5124`, bozuk imza `1000`, yanlış API
+      anahtarı `1001` dönüyor. Artık yalnızca `5122` ve `5124` "ödeme yok" sayılıyor
+      (`NO_PAYMENT_ERROR_CODES`); diğer her hata fırlatılıyor ve ödeme `pending` kalıyor.
 - [ ] **Takılan ödemeler cron'u tıkayabilir** (`src/dal/order/queries.ts:41`). Her çalışma en eski
       100 `pending` ödemeyi alıyor; sorgusu sürekli hata atan ödemeler her partinin başında kalır ve
       100 tane birikirse yenilere hiç sıra gelmez. Seçenekler: deneme sayısı / son deneme zamanı
-      tutup atlamak, ya da belli bir yaştan sonra manuel incelemeye bırakmak.
+      tutup atlamak, ya da belli bir yaştan sonra manuel incelemeye bırakmak. Whitelist'ten sonra
+      daha önemli: iyzico hataları artık ödemeyi kapatmıyor, `pending` bırakıyor.
 - [ ] **Siparişler expire olmayabilir** (`src/services/order.ts:376`). Expire, sırayla yapılan
       100'e kadar iyzico çağrısından sonra çalışıyor ve `lib/iyzico.ts` içindeki `fetch`'te timeout
       yok; asılı kalan tek çağrı fonksiyonu süre sınırına taşır. `fetch`'e `AbortSignal.timeout`
@@ -37,6 +36,15 @@
       Callback gelip iyzico sorgusu başarısız olunca misafir hâlâ "Öde" butonunu görüyor ve tekrar
       ödeyebiliyor; kartında kısa süre iki çekim görür. Son ödeme `pending` iken "Ödemeniz kontrol
       ediliyor" gibi bir durum gösterilmeli.
+
+- [ ] **Cron'u reporting API'ye taşımak.** `GET /v2/reporting/payment/details?paymentConversationId=`
+      ödemeleri token yerine `orderId` ile, bütün denemeleri ve iade durumuyla döndürüyor. Sandbox'ta
+      denendi: GET imzası query string'siz yalnızca path ile atılıyor; ödeme yoksa `status: success`
+      ve boş `payments`; yanlış anahtar HTTP 401 (`errorCode 5`); ödeme ve iptal 1 saniye içinde
+      raporda (`paymentRefundStatus: TOTALLY_REFUNDED`). Dikkat: `basketId` iyzico'nun kendi
+      numarası, eşleştirme `paymentConversationId` ile yapılmalı; tutarlar lira. Denenmedi:
+      reddedilen kartın raporda nasıl göründüğü (`paymentStatus 2`?). Olursa reddedilen kartla tekrar deneme
+      maddesi ve başarısız iadelerin tekrar denenmesi de çözülür; ileride `/v2/reporting/payment/transactions` ile günlük mutabakat.
 
 ## Düşük
 
