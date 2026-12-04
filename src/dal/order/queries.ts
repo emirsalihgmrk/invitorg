@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 
 import type { PaymentProvider, PaymentStatus } from "@/constants/order";
 import { db } from "@/db";
@@ -38,20 +38,24 @@ export async function getPayment(
   });
 }
 
+// Payments due for a check at `now`: never checked first (oldest first), then
+// the ones whose next check is the most overdue.
 export async function getPayments(
   provider: PaymentProvider,
   status: PaymentStatus,
   createdBefore: Date,
+  now: Date,
   limit: number,
 ): Promise<Payment[]> {
   return db.query.paymentsTable.findMany({
-    columns: { providerRef: true },
+    columns: { id: true, providerRef: true, reconcileAttempts: true },
     where: and(
       eq(paymentsTable.provider, provider),
       eq(paymentsTable.status, status),
       lt(paymentsTable.createdAt, createdBefore),
+      or(isNull(paymentsTable.nextReconcileAt), lte(paymentsTable.nextReconcileAt, now)),
     ),
-    orderBy: asc(paymentsTable.createdAt),
+    orderBy: [sql`${paymentsTable.nextReconcileAt} asc nulls first`, asc(paymentsTable.createdAt)],
     limit,
   });
 }

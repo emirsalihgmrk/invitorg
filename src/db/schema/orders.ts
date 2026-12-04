@@ -74,6 +74,10 @@ export const paymentsTable = pgTable(
     providerRef: text().notNull(),
     status: paymentStatusEnum().notNull().default("pending"),
     rawPayload: jsonb(),
+    // How often the cleanup job has checked this pending payment, and when it
+    // may check again (null: not checked yet).
+    reconcileAttempts: integer().notNull().default(0),
+    nextReconcileAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()

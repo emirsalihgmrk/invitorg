@@ -9,11 +9,10 @@
       ödenmemiş sayfa her yaşta `5122`, bilinmeyen token `5124`, bozuk imza `1000`, yanlış API
       anahtarı `1001` dönüyor. Artık yalnızca `5122` ve `5124` "ödeme yok" sayılıyor
       (`NO_PAYMENT_ERROR_CODES`); diğer her hata fırlatılıyor ve ödeme `pending` kalıyor.
-- [ ] **Takılan ödemeler cron'u tıkayabilir** (`src/dal/order/queries.ts:41`). Her çalışma en eski
-      100 `pending` ödemeyi alıyor; sorgusu sürekli hata atan ödemeler her partinin başında kalır ve
-      100 tane birikirse yenilere hiç sıra gelmez. Seçenekler: deneme sayısı / son deneme zamanı
-      tutup atlamak, ya da belli bir yaştan sonra manuel incelemeye bırakmak. Whitelist'ten sonra
-      daha önemli: iyzico hataları artık ödemeyi kapatmıyor, `pending` bırakıyor.
+- [x] **Takılan ödemeler cron'u tıkayabilir.** `payments.reconcileAttempts` ve `nextReconcileAt`:
+      kontrolden sonra `pending` kalan ödemenin sonraki kontrolü 5, 10, 20 … dk (en fazla 6 saat)
+      ileri atılıyor, cron yalnızca zamanı gelenleri seçiyor. 6. kontrolden sonra her kontrol "elle
+      incele" diye loglanıyor (`PAYMENT_RECONCILE_ALERT_ATTEMPTS`).
 - [x] **Siparişler expire olmayabilir.** Expire artık cron'un ilk adımı; her iyzico isteği 10 sn
       sonra kesiliyor (`REQUEST_TIMEOUT_MS`), 40 sn'den sonra yeni ödemeye başlanmıyor
       (`PAYMENT_RECONCILE_SECONDS`), route'ta `maxDuration = 60`. Fonksiyon bir ödemenin ortasında

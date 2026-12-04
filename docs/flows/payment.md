@@ -171,10 +171,34 @@ constant-time compare), otherwise `401`. It calls `expireOrdersService`:
    it never waits for iyzico; the order of the steps changes nothing else, since no payment the
    cron sees can pay an order (below).
 2. Takes up to `PAYMENT_RECONCILE_BATCH_SIZE` (100) `pending` iyzico payments created more than
-   10 minutes ago, oldest first. A payment that old belongs to a hold that is already over.
+   10 minutes ago and due for a check (below): never checked first, oldest first, then the most
+   overdue. A payment that old belongs to a hold that is already over.
 3. Runs `confirmPaymentService` on each, one at a time; an error is logged and the loop goes on.
    This closes payments whose callback and webhook never arrived or could not reach iyzico:
    `FAILURE` and abandoned pages become `failed`, and a `SUCCESS` is given back (§4).
+4. A payment the check leaves `pending` gets its next check pushed back (below).
+
+### Retry schedule
+
+Without one, a payment whose check keeps failing would stay the oldest `pending` payment and head
+every run; with 10 s timeouts, four of them use up the whole time budget and nothing behind them is
+ever checked. So every check the cron makes (`reconcilePayment`) counts in
+`payments.reconcileAttempts`, and a payment still `pending` afterwards gets `nextReconcileAt`
+(`getNextReconcileAt`): 5, 10, 20, 40, 80 … minutes later, at most 6 hours. The write is guarded by
+`status = 'pending'`, so a payment the check closed is left alone. The callback and the webhook
+ignore both columns.
+
+| Payment, by age        | Checks                                                    |
+| ---------------------- | --------------------------------------------------------- |
+| Paid, or card declined | Closed by the first check (10 min)                        |
+| Page never paid        | 10, 15, 25, 45 min, then `failed` at the fifth (85 min)   |
+| Check keeps failing    | 10, 15, 25, 45, 85, 165, 325, 645 min, then every 6 hours |
+
+Every payment that can close on its own has closed by its fifth check, so from the sixth
+(`PAYMENT_RECONCILE_ALERT_ATTEMPTS`) each check of a payment still `pending` logs an error asking
+for a look by hand. An iyzico outage of more than about three hours logs them too, which also
+deserves a look. The schedule closes an abandoned page about 25 minutes later than
+`isPaymentAbandoned` alone would.
 
 ### Time budget
 
@@ -264,26 +288,27 @@ changes nothing. Schedule: daily on the Vercel Hobby plan (`0 3 * * *`, ±59 min
 
 ### Payment results
 
-| Case                                                       | What happens                                                                                          |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Card declined                                              | Payment `failed`, order still `pending`; the page shows "Ödeme tamamlanamadı" and the guest can retry |
-| Guest retries on the same iyzico page after a decline      | The `failed` payment is checked again and can still become `succeeded`                                |
-| Callback and webhook arrive together                       | Both ask iyzico; the guarded update lets one settle it, the other does nothing                        |
-| Guest closes the tab after paying                          | The webhook pays the order; if the webhook is also missed, the cron gives the money back (§3)         |
-| iyzico errors while the callback or webhook asks           | Payment stays `pending`, the webhook still answers 200; the other channel or the cron settles it (§3) |
-| Guest pays after the hold ran out                          | `markOrderPaid` refuses → money given back → payment `refunded`, order `expired`                      |
-| Paid twice (two tabs, or two pages for one order)          | The first payment pays the order; the second finds it no longer `pending` and is given back           |
-| Guest paid on an order they then replaced or cancelled     | The order is no longer `pending` → money given back                                                   |
-| Amount, basket or currency does not match, or fraud review | Treated as a payment the order cannot take → given back                                               |
-| Webhook with a bad or missing signature                    | `401`, nothing read                                                                                   |
-| Callback with an unknown token                             | Redirect to `/`                                                                                       |
-| Guest opens the payment page and leaves                    | Payment `pending` until the cron finds it older than 60 min with no result → `failed`                 |
+| Case                                                       | What happens                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Card declined                                              | Payment `failed`, order still `pending`; the page shows "Ödeme tamamlanamadı" and the guest can retry        |
+| Guest retries on the same iyzico page after a decline      | The `failed` payment is checked again and can still become `succeeded`                                       |
+| Callback and webhook arrive together                       | Both ask iyzico; the guarded update lets one settle it, the other does nothing                               |
+| Guest closes the tab after paying                          | The webhook pays the order; if the webhook is also missed, the cron gives the money back (§3)                |
+| iyzico errors while the callback or webhook asks           | Payment stays `pending`, the webhook still answers 200; the other channel or the cron settles it (§3)        |
+| Guest pays after the hold ran out                          | `markOrderPaid` refuses → money given back → payment `refunded`, order `expired`                             |
+| Paid twice (two tabs, or two pages for one order)          | The first payment pays the order; the second finds it no longer `pending` and is given back                  |
+| Guest paid on an order they then replaced or cancelled     | The order is no longer `pending` → money given back                                                          |
+| Amount, basket or currency does not match, or fraud review | Treated as a payment the order cannot take → given back                                                      |
+| Webhook with a bad or missing signature                    | `401`, nothing read                                                                                          |
+| Callback with an unknown token                             | Redirect to `/`                                                                                              |
+| Guest opens the payment page and leaves                    | Payment `pending` until a cron check finds it older than 60 min with no result → `failed` (about 85 min, §3) |
 
 ### The cleanup job
 
 | Case                                                 | What happens                                                                                                                                                                         |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| More than 100 payments, or 40 s used up              | Oldest first; the rest wait for the next run                                                                                                                                         |
+| More than 100 payments, or 40 s used up              | Never checked first, then the most overdue; the rest wait for the next run                                                                                                           |
+| One payment's check keeps failing                    | Checked less and less often (at most every 6 h), so it never blocks the others; from the sixth check each one logs an error for a look by hand                                       |
 | One payment throws (database error, …)               | Logged; the others are still processed                                                                                                                                               |
 | iyzico slow or unreachable during the run            | Orders are expired first; each request gives up after 10 s and the payment stays `pending`                                                                                           |
 | Late payment found after the bank's end of day       | Cancel fails, the report shows it not given back → refund                                                                                                                            |

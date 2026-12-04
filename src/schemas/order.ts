@@ -17,7 +17,7 @@ export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | 
   ticketType: Pick<TicketTypeRow, "name">;
 };
 
-export type Payment = Pick<PaymentRow, "providerRef">;
+export type Payment = Pick<PaymentRow, "id" | "providerRef" | "reconcileAttempts">;
 
 export type PaymentDetail = Pick<PaymentRow, "id" | "status" | "createdAt"> & {
   order: Pick<OrderRow, "id" | "total" | "expiresAt"> & {
@@ -63,7 +63,7 @@ export const createPaymentSchema = createPaymentRowSchema.pick({
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 
 export const updatePaymentSchema = createPaymentRowSchema
-  .pick({ status: true, rawPayload: true })
+  .pick({ status: true, rawPayload: true, reconcileAttempts: true, nextReconcileAt: true })
   // The provider's response as it came, kept for auditing; it gets no shape.
   .extend({ rawPayload: z.unknown() })
   .partial();

@@ -6,10 +6,12 @@ import { isEventOnSale } from "@/constants/event";
 import {
   canChangeOrderStatus,
   getHostShare,
+  getNextReconcileAt,
   isOrderHoldExpired,
   isPaymentAbandoned,
   MIN_PAYMENT_MINUTES,
   ORDER_HOLD_MINUTES,
+  PAYMENT_RECONCILE_ALERT_ATTEMPTS,
   PAYMENT_RECONCILE_BATCH_SIZE,
   PAYMENT_RECONCILE_SECONDS,
 } from "@/constants/order";
@@ -94,6 +96,24 @@ async function reversePayment(paymentId: string, amount: number | null): Promise
   }
 }
 
+// One check of the cleanup job. The attempt is counted even when the check
+// throws, and only while the payment is still pending, so a payment the check
+// closed is left alone and one it keeps failing on is pushed back each time.
+async function reconcilePayment({ id, providerRef, reconcileAttempts }: Payment): Promise<void> {
+  await confirmPaymentService(providerRef).catch((error: unknown) => {
+    console.error(error);
+  });
+  const attempts = reconcileAttempts + 1;
+  const isStillPending =
+    (await updatePayment(id, "pending", {
+      reconcileAttempts: attempts,
+      nextReconcileAt: getNextReconcileAt(attempts, new Date()),
+    })) !== undefined;
+  if (isStillPending && attempts >= PAYMENT_RECONCILE_ALERT_ATTEMPTS) {
+    console.error(`Payment ${id} is still pending after ${attempts} checks; check it by hand`);
+  }
+}
+
 // Only a live hold can be paid or confirmed.
 function assertPendingOrder(order: OrderDetail | null): asserts order is OrderDetail {
   if (!order) throw new AppError("Sipariş bulunamadı");
@@ -146,8 +166,8 @@ const getPaymentService = cache(async (token: string): Promise<PaymentDetail | n
 
 // For the cleanup job, which has no session either: it only hands the tokens
 // to confirmPaymentService, so nothing read here reaches anyone.
-const getPaymentsService = cache(async (createdBefore: Date): Promise<Payment[]> => {
-  return getPayments("iyzico", "pending", createdBefore, PAYMENT_RECONCILE_BATCH_SIZE);
+const getPaymentsService = cache(async (createdBefore: Date, now: Date): Promise<Payment[]> => {
+  return getPayments("iyzico", "pending", createdBefore, now, PAYMENT_RECONCILE_BATCH_SIZE);
 });
 
 // A snapshot for the ticket picker; placeOrderService checks again under lock.
@@ -377,12 +397,15 @@ export async function expireOrdersService(): Promise<void> {
   // A payment this old belongs to a hold that is already over, so a success
   // found here is given back, never paid: the guest was never told the order
   // went through, and the seats may have been sold since.
-  const payments = await getPaymentsService(new Date(now.getTime() - ORDER_HOLD_MINUTES * 60_000));
+  const payments = await getPaymentsService(
+    new Date(now.getTime() - ORDER_HOLD_MINUTES * 60_000),
+    now,
+  );
   const deadline = now.getTime() + PAYMENT_RECONCILE_SECONDS * 1000;
-  for (const { providerRef } of payments) {
+  for (const payment of payments) {
     if (Date.now() >= deadline) break;
     // One at a time, and one failure never stops the rest.
-    await confirmPaymentService(providerRef).catch((error: unknown) => {
+    await reconcilePayment(payment).catch((error: unknown) => {
       console.error(error);
     });
   }

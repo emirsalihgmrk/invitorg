@@ -15,6 +15,13 @@
       "when": 1795777916184,
       "tag": "0001_premium_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796376167558,
+      "tag": "0002_stormy_diamondback",
+      "breakpoints": true
     }
   ]
 }
