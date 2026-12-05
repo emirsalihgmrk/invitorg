@@ -76,12 +76,12 @@ export default function ChangeEventStatusButton({ eventId, status }: ChangeEvent
   return (
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger render={<Button variant={change.variant} />}>
-        <change.Icon aria-hidden />
+        <change.Icon aria-hidden data-icon="inline-start" />
         {change.label}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{change.title}</AlertDialogTitle>
+          <AlertDialogTitle className="font-serif text-2xl">{change.title}</AlertDialogTitle>
           <AlertDialogDescription>{change.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

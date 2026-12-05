@@ -22,8 +22,8 @@ export default function CopyLinkButton({ path }: CopyLinkButtonProps) {
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={handleClick}>
-      <CopyIcon aria-hidden />
+    <Button variant="outline" onClick={handleClick}>
+      <CopyIcon aria-hidden data-icon="inline-start" />
       Linki kopyala
     </Button>
   );

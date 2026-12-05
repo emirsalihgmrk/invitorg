@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { CalendarDaysIcon, MapPinIcon, Settings2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
@@ -14,7 +15,6 @@ import {
   FieldContent,
   FieldDescription,
   FieldError,
-  FieldGroup,
   FieldLabel,
   FieldTitle,
 } from "@/components/ui/field";
@@ -23,6 +23,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/utils";
 import { createEventSchema } from "@/schemas/event";
 import type { CreateEventInput, EventDetail } from "@/schemas/event";
+
+import FormSection from "./form-section";
 
 interface EventFormProps {
   // Edits this event when given, otherwise creates a new draft.
@@ -76,12 +78,22 @@ export default function EventForm({ event }: EventFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit(handleValidSubmit)} noValidate>
-      <FieldGroup>
+    <form
+      onSubmit={handleSubmit(handleValidSubmit)}
+      noValidate
+      className="flex flex-col gap-6 rounded-2xl border bg-card p-5 sm:gap-7 sm:p-8"
+    >
+      <FormSection title="Temel bilgiler" Icon={CalendarDaysIcon}>
         <Field data-invalid={!!errors.title}>
-          <FieldLabel htmlFor="title">Başlık</FieldLabel>
+          <FieldLabel htmlFor="title">
+            Başlık
+            <span aria-hidden className="text-primary">
+              *
+            </span>
+          </FieldLabel>
           <Input
             id="title"
+            className="h-11"
             placeholder="Örn. Ege mutfağı akşam yemeği"
             aria-invalid={!!errors.title}
             {...register("title")}
@@ -92,6 +104,7 @@ export default function EventForm({ event }: EventFormProps) {
           <FieldLabel htmlFor="description">Açıklama</FieldLabel>
           <Textarea
             id="description"
+            className="min-h-28"
             placeholder="Misafirlerin bilmesi gerekenler"
             rows={4}
             aria-invalid={!!errors.description}
@@ -99,9 +112,16 @@ export default function EventForm({ event }: EventFormProps) {
           />
           <FieldError errors={[errors.description]} />
         </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
+      </FormSection>
+      <FormSection title="Zaman ve yer" Icon={MapPinIcon}>
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
           <Field data-invalid={!!errors.startsAt}>
-            <FieldLabel htmlFor="startsAt">Tarih ve saat</FieldLabel>
+            <FieldLabel htmlFor="startsAt">
+              Tarih ve saat
+              <span aria-hidden className="text-primary">
+                *
+              </span>
+            </FieldLabel>
             {/* The input holds a zone-less string, the form a Date in Turkish time. It
                 stays uncontrolled: clearing one segment reports "", and writing that back
                 would wipe the whole input. */}
@@ -112,6 +132,7 @@ export default function EventForm({ event }: EventFormProps) {
                 <Input
                   id="startsAt"
                   type="datetime-local"
+                  className="h-11"
                   aria-invalid={!!errors.startsAt}
                   name={field.name}
                   ref={field.ref}
@@ -130,11 +151,17 @@ export default function EventForm({ event }: EventFormProps) {
             <FieldError errors={[errors.startsAt]} />
           </Field>
           <Field data-invalid={!!errors.capacity}>
-            <FieldLabel htmlFor="capacity">Kontenjan</FieldLabel>
+            <FieldLabel htmlFor="capacity">
+              Kontenjan
+              <span aria-hidden className="text-primary">
+                *
+              </span>
+            </FieldLabel>
             <Input
               id="capacity"
               type="number"
               inputMode="numeric"
+              className="h-11"
               placeholder="Örn. 12"
               aria-invalid={!!errors.capacity}
               {...register("capacity", { valueAsNumber: true })}
@@ -146,16 +173,20 @@ export default function EventForm({ event }: EventFormProps) {
           <FieldLabel htmlFor="venue">Mekân</FieldLabel>
           <Input
             id="venue"
+            className="h-11"
             placeholder="Adres veya mekân adı"
             aria-invalid={!!errors.venue}
             {...register("venue")}
           />
           <FieldError errors={[errors.venue]} />
         </Field>
+      </FormSection>
+      <FormSection title="Ayarlar" Icon={Settings2Icon}>
         <Field data-invalid={!!errors.refundPolicy}>
           <FieldLabel htmlFor="refundPolicy">İptal ve iade politikası</FieldLabel>
           <Textarea
             id="refundPolicy"
+            className="min-h-28"
             placeholder="Örn. Etkinlikten 48 saat öncesine kadar tam iade"
             rows={3}
             aria-invalid={!!errors.refundPolicy}
@@ -185,21 +216,26 @@ export default function EventForm({ event }: EventFormProps) {
             </FieldContent>
           </Field>
         </FieldLabel>
-        <FieldError errors={[errors.root]} />
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link href={cancelHref} />}
-            disabled={isDisabled}
-          >
-            Vazgeç
-          </Button>
-          <Button type="submit" disabled={isDisabled}>
-            {event ? "Değişiklikleri kaydet" : "Taslak olarak kaydet"}
-          </Button>
-        </div>
-      </FieldGroup>
+      </FormSection>
+      <FieldError
+        errors={[errors.root]}
+        className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3"
+      />
+      <div className="flex flex-col-reverse gap-3 border-t pt-5 sm:flex-row sm:justify-end">
+        <Button
+          variant="outline"
+          size="lg"
+          className="h-11 px-5"
+          nativeButton={false}
+          render={<Link href={cancelHref} />}
+          disabled={isDisabled}
+        >
+          Vazgeç
+        </Button>
+        <Button type="submit" size="lg" className="h-11 px-5" disabled={isDisabled}>
+          {event ? "Değişiklikleri kaydet" : "Taslak olarak kaydet"}
+        </Button>
+      </div>
     </form>
   );
 }

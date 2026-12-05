@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { isEventEditable } from "@/constants/event";
 import { getEventService } from "@/services/event";
 
@@ -21,11 +22,11 @@ export default async function EditEventForm({ params }: EditEventFormProps) {
 
 export function EditEventFormFallback() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6 rounded-2xl border bg-card p-5 sm:p-8">
       {Array.from({ length: 5 }, (_, index) => (
         <div key={index} className="flex flex-col gap-2">
-          <div className="h-4 w-24 animate-pulse rounded-md bg-muted" />
-          <div className="h-9 animate-pulse rounded-md bg-muted" />
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-11" />
         </div>
       ))}
     </div>

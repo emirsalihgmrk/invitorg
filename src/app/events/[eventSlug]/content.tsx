@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { getCurrentUserService } from "@/services/auth";
 import { getEventBySlugService } from "@/services/event";
 import { getTicketAvailabilityService } from "@/services/order";
@@ -29,10 +30,12 @@ export default async function Content({ params }: ContentProps) {
   return (
     <>
       <EventNotice event={event} isHost={event.hostId === user?.id} />
-      <EventHero event={event} />
-      <Suspense fallback={<TicketListFallback />}>
-        <TicketList event={event} isSignedIn={user !== null} />
-      </Suspense>
+      <div className="grid items-start gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
+        <EventHero event={event} />
+        <Suspense fallback={<TicketListFallback />}>
+          <TicketList event={event} isSignedIn={user !== null} />
+        </Suspense>
+      </div>
       {event.refundPolicy && <RefundPolicy refundPolicy={event.refundPolicy} />}
     </>
   );
@@ -40,14 +43,14 @@ export default async function Content({ params }: ContentProps) {
 
 export function ContentFallback() {
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-3">
-        <div className="h-9 w-3/4 animate-pulse rounded-md bg-muted" />
-        <div className="h-5 w-48 animate-pulse rounded-md bg-muted" />
-        <div className="h-5 w-40 animate-pulse rounded-md bg-muted" />
+    <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
+      <div className="flex flex-col gap-6">
+        <Skeleton className="h-4 w-48" />
+        <Skeleton className="h-24 w-full max-w-2xl" />
+        <Skeleton className="h-6 w-72 max-w-full" />
+        <Skeleton className="h-28 w-full" />
       </div>
-      <div className="h-24 animate-pulse rounded-xl bg-muted" />
-      <div className="h-32 animate-pulse rounded-xl bg-muted" />
+      <TicketListFallback />
     </div>
   );
 }

@@ -57,8 +57,9 @@ export default function DeleteTicketTypeButton({
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label={`${ticketType.name} bilet türünü sil`}
+            className="text-destructive hover:text-destructive"
           />
         }
       >
@@ -66,7 +67,9 @@ export default function DeleteTicketTypeButton({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Bilet türü silinsin mi?</AlertDialogTitle>
+          <AlertDialogTitle className="font-serif text-2xl">
+            Bilet türü silinsin mi?
+          </AlertDialogTitle>
           <AlertDialogDescription>
             &quot;{ticketType.name}&quot; bilet türü silinecek.
           </AlertDialogDescription>

@@ -47,12 +47,14 @@ export default function CancelOrderButton({ orderId }: CancelOrderButtonProps) {
 
   return (
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
-      <AlertDialogTrigger render={<Button variant="outline" size="lg" />}>
+      <AlertDialogTrigger render={<Button variant="outline" size="lg" className="h-12 px-5" />}>
         Siparişten vazgeç
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Siparişten vazgeçilsin mi?</AlertDialogTitle>
+          <AlertDialogTitle className="font-serif text-2xl">
+            Siparişten vazgeçilsin mi?
+          </AlertDialogTitle>
           <AlertDialogDescription>
             Sizin için ayrılan biletler yeniden satışa açılacak.
           </AlertDialogDescription>

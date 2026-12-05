@@ -23,7 +23,7 @@ export async function generateMetadata({
 
 export default function Page({ params }: PageProps<"/events/[eventSlug]">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-5 py-8 sm:px-8 sm:py-10">
       <Suspense fallback={<ContentFallback />}>
         <Content params={params} />
       </Suspense>

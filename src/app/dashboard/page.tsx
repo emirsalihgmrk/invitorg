@@ -11,15 +11,20 @@ export const metadata = { title: "Panel · Invitorg" };
 
 export default function Page() {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-12 px-5 pt-12 pb-20 sm:gap-16 sm:px-8 sm:pt-16">
       <Suspense fallback={<GreetingFallback />}>
         <Greeting />
       </Suspense>
-      <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold">Etkinliklerim</h2>
-          <Button nativeButton={false} render={<Link href="/dashboard/events/new" />}>
-            <PlusIcon aria-hidden />
+      <section className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-3xl font-medium tracking-tight sm:text-4xl">
+              Etkinliklerim
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">Buluşmalarını buradan yönet.</p>
+          </div>
+          <Button size="lg" nativeButton={false} render={<Link href="/dashboard/events/new" />}>
+            <PlusIcon aria-hidden data-icon="inline-start" />
             Yeni etkinlik
           </Button>
         </div>

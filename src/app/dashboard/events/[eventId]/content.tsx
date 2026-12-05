@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { getEventService } from "@/services/event";
 
 import EventDetails from "./_components/event-details";
@@ -26,13 +27,26 @@ export default async function Content({ params }: ContentProps) {
 
 export function ContentFallback() {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="h-8 w-64 animate-pulse rounded-md bg-muted" />
-        <div className="h-5 w-20 animate-pulse rounded-md bg-muted" />
+    <div className="flex flex-col gap-8 sm:gap-10">
+      <div className="flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:p-7">
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-6 w-28 rounded-full" />
+          <Skeleton className="h-10 w-3/4" />
+        </div>
+        <div className="grid gap-5 border-t pt-5 sm:grid-cols-2">
+          {Array.from({ length: 6 }, (_, index) => (
+            <div key={index} className="flex flex-col gap-2">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-5 w-44 max-w-full" />
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="h-48 animate-pulse rounded-xl bg-muted" />
-      <div className="h-32 animate-pulse rounded-xl bg-muted" />
+      <Skeleton className="h-28 rounded-2xl" />
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-9 w-48" />
+        <Skeleton className="h-24 rounded-2xl" />
+      </div>
     </div>
   );
 }

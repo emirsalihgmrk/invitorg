@@ -1,15 +1,13 @@
-import Link from "next/link";
-
-import { Button } from "@/components/ui/button";
+import StatusPage from "@/components/shared/status-page";
 
 export default function Forbidden() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-2xl font-semibold">Erişim yok</h1>
-      <p className="text-muted-foreground">Bu sayfayı görüntüleme yetkiniz bulunmuyor.</p>
-      <Button nativeButton={false} render={<Link href="/dashboard" />}>
-        Panele dön
-      </Button>
-    </main>
+    <StatusPage
+      code="403"
+      title="Erişim yok"
+      description="Bu sayfayı görüntüleme yetkiniz bulunmuyor."
+      href="/dashboard"
+      actionLabel="Panele dön"
+    />
   );
 }

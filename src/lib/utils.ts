@@ -8,13 +8,31 @@ const EVENT_UTC_OFFSET = "+03:00";
 const EVENT_UTC_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 const EVENT_DATE_TIME_FORMAT = new Intl.DateTimeFormat("tr-TR", {
-  dateStyle: "medium",
+  dateStyle: "full",
+  timeStyle: "short",
+  timeZone: "Europe/Istanbul",
+});
+
+const EVENT_DATE_FORMAT = new Intl.DateTimeFormat("tr-TR", {
+  dateStyle: "full",
+  timeZone: "Europe/Istanbul",
+});
+
+const EVENT_TIME_FORMAT = new Intl.DateTimeFormat("tr-TR", {
   timeStyle: "short",
   timeZone: "Europe/Istanbul",
 });
 
 export function formatEventDateTime(date: Date): string {
   return EVENT_DATE_TIME_FORMAT.format(date);
+}
+
+export function formatEventDate(date: Date): string {
+  return EVENT_DATE_FORMAT.format(date);
+}
+
+export function formatEventTime(date: Date): string {
+  return EVENT_TIME_FORMAT.format(date);
 }
 
 // Date → `<input type="datetime-local">` value, e.g. "2026-12-01T19:30".

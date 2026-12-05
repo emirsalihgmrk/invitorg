@@ -49,12 +49,12 @@ export default function DeleteEventButton({ eventId, eventTitle }: DeleteEventBu
   return (
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogTrigger render={<Button variant="destructive" />}>
-        <Trash2Icon aria-hidden />
+        <Trash2Icon aria-hidden data-icon="inline-start" />
         Sil
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Etkinlik silinsin mi?</AlertDialogTitle>
+          <AlertDialogTitle className="font-serif text-2xl">Etkinlik silinsin mi?</AlertDialogTitle>
           <AlertDialogDescription>
             &quot;{eventTitle}&quot; kalıcı olarak silinecek. Bu işlem geri alınamaz.
           </AlertDialogDescription>

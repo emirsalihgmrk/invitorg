@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { getOrderService } from "@/services/order";
 
 import OrderSummary from "./_components/order-summary";
@@ -18,10 +19,17 @@ export default async function Content({ params }: ContentProps) {
 
 export function ContentFallback() {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="h-9 w-48 animate-pulse rounded-md bg-muted" />
-      <div className="h-20 animate-pulse rounded-xl bg-muted" />
-      <div className="h-32 animate-pulse rounded-xl bg-muted" />
+    <div className="flex flex-col gap-6 rounded-3xl border bg-card p-5 sm:p-8">
+      <div className="flex items-center justify-between gap-4">
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="h-6 w-32 rounded-full" />
+      </div>
+      <Skeleton className="h-36 w-full rounded-2xl" />
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-6 w-28" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+      </div>
     </div>
   );
 }

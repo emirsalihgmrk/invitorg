@@ -58,20 +58,22 @@ export default function TicketPicker({ eventSlug, ticketTypes, availability }: T
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <ul className="flex flex-col divide-y rounded-xl border">
+    <div className="flex flex-col">
+      <ul className="flex flex-col divide-y">
         {ticketTypes.map((ticketType) => {
           const quantity = quantities[ticketType.id] ?? 0;
           const remaining = getRemaining(ticketType.id);
           const max = Math.min(remaining, quantity + MAX_SEATS_PER_ORDER - selectedCount);
           return (
-            <li key={ticketType.id} className="flex items-center justify-between gap-4 p-4">
+            <li key={ticketType.id} className="flex items-center justify-between gap-3 py-4">
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="font-medium wrap-break-word">{ticketType.name}</span>
-                <span className="text-sm text-muted-foreground">
+                <span className="text-sm font-semibold tabular-nums">
                   {ticketType.price === 0 ? "Ücretsiz" : formatPrice(ticketType.price)}
-                  {remaining > 0 && remaining <= FEW_SEATS_LEFT && ` · ${remaining} yer kaldı`}
                 </span>
+                {remaining > 0 && remaining <= FEW_SEATS_LEFT && (
+                  <span className="text-sm text-primary">{remaining} yer kaldı</span>
+                )}
               </div>
               {remaining === 0 ? (
                 <Badge variant="secondary">Tükendi</Badge>
@@ -80,18 +82,20 @@ export default function TicketPicker({ eventSlug, ticketTypes, availability }: T
                   <Button
                     variant="outline"
                     size="icon-lg"
+                    className="size-11 rounded-full"
                     aria-label={`${ticketType.name} adedini azalt`}
                     disabled={isPending || quantity === 0}
                     onClick={() => handleQuantityChange(ticketType.id, quantity - 1)}
                   >
                     <MinusIcon aria-hidden />
                   </Button>
-                  <span className="w-6 text-center font-medium tabular-nums" aria-live="polite">
+                  <span className="min-w-7 text-center font-medium tabular-nums" aria-live="polite">
                     {quantity}
                   </span>
                   <Button
                     variant="outline"
                     size="icon-lg"
+                    className="size-11 rounded-full"
                     aria-label={`${ticketType.name} adedini artır`}
                     disabled={isPending || quantity >= max}
                     onClick={() => handleQuantityChange(ticketType.id, quantity + 1)}
@@ -104,26 +108,30 @@ export default function TicketPicker({ eventSlug, ticketTypes, availability }: T
           );
         })}
       </ul>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col">
-          <span className="text-sm text-muted-foreground">Toplam</span>
-          <span className="text-lg font-semibold tabular-nums">
-            {total === 0 ? "Ücretsiz" : formatPrice(total)}
-          </span>
+      {/* Sticks to the bottom of the screen while the list scrolls past on a phone,
+          then settles under the list, so it never covers the rest of the page. */}
+      <div className="sticky bottom-0 -mx-5 mt-2 -mb-5 rounded-b-2xl border-t bg-card/95 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur sm:-mx-6 sm:-mb-6 sm:px-6 lg:static lg:mx-0 lg:mb-0 lg:rounded-xl lg:border lg:bg-secondary/60 lg:p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Toplam</span>
+            <span className="text-lg font-semibold tabular-nums" aria-live="polite">
+              {total === 0 ? "Ücretsiz" : formatPrice(total)}
+            </span>
+          </div>
+          <Button
+            size="lg"
+            className="h-12 min-w-36 px-6 text-base"
+            disabled={isPending || selectedCount === 0}
+            onClick={handleContinueClick}
+          >
+            Devam et
+          </Button>
         </div>
-        <Button
-          size="lg"
-          className="px-6"
-          disabled={isPending || selectedCount === 0}
-          onClick={handleContinueClick}
-        >
-          Devam et
-        </Button>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground lg:mt-3">
+          Seçtiğiniz biletler ödemeyi tamamlamanız için {ORDER_HOLD_MINUTES} dakika boyunca size
+          ayrılır. En fazla {MAX_SEATS_PER_ORDER} bilet seçebilirsiniz.
+        </p>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Seçtiğiniz biletler ödemeyi tamamlamanız için {ORDER_HOLD_MINUTES} dakika boyunca size
-        ayrılır. En fazla {MAX_SEATS_PER_ORDER} bilet seçebilirsiniz.
-      </p>
     </div>
   );
 }

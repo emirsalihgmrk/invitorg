@@ -42,7 +42,7 @@ export default function TicketTypeDialog({ eventId, maxQuota, ticketType }: Tick
           render={
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={`${ticketType.name} bilet türünü düzenle`}
             />
           }
@@ -51,13 +51,15 @@ export default function TicketTypeDialog({ eventId, maxQuota, ticketType }: Tick
         </DialogTrigger>
       ) : (
         <DialogTrigger render={<Button />}>
-          <PlusIcon aria-hidden />
+          <PlusIcon aria-hidden data-icon="inline-start" />
           Bilet türü ekle
         </DialogTrigger>
       )}
-      <DialogContent showCloseButton={false}>
+      <DialogContent showCloseButton={false} className="gap-6 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{ticketType ? "Bilet türünü düzenle" : "Yeni bilet türü"}</DialogTitle>
+          <DialogTitle className="font-serif text-2xl">
+            {ticketType ? "Bilet türünü düzenle" : "Yeni bilet türü"}
+          </DialogTitle>
           <DialogDescription>Örn. Standart, Erken kayıt veya Öğrenci.</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so every opening starts from fresh values. */}

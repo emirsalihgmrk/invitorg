@@ -25,7 +25,7 @@ export default function SignOutButton() {
   }
 
   return (
-    <Button variant="outline" onClick={handleClick} disabled={isPending}>
+    <Button variant="ghost" size="sm" onClick={handleClick} disabled={isPending}>
       Çıkış yap
     </Button>
   );
