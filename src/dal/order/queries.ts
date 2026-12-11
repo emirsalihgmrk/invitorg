@@ -4,8 +4,7 @@ import type { PaymentProvider } from "@/constants/order";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
 import { orderItemsTable, ordersTable, paymentsTable, ticketTypesTable } from "@/db/schema";
-import type { TicketType } from "@/schemas/event";
-import type { HeldOrderItem, OrderDetail, PaymentDetail } from "@/schemas/order";
+import type { HeldOrderItem, LockedTicketType, OrderDetail, PaymentDetail } from "@/schemas/order";
 
 export async function getOrder(orderId: string): Promise<OrderDetail | undefined> {
   return db.query.ordersTable.findFirst({
@@ -33,7 +32,11 @@ export async function getPayment(
       order: {
         columns: { id: true, eventId: true, total: true, expiresAt: true },
         with: {
-          items: { columns: { ticketTypeId: true, quantity: true } },
+          event: { columns: { title: true, venue: true, startsAt: true } },
+          items: {
+            columns: { ticketTypeId: true, quantity: true },
+            with: { ticketType: { columns: { name: true } } },
+          },
           user: { columns: { name: true, email: true } },
         },
       },
@@ -46,7 +49,7 @@ export async function getPayment(
 export async function lockTicketTypes(
   ticketTypeIds: string[],
   tx: Transaction,
-): Promise<TicketType[]> {
+): Promise<LockedTicketType[]> {
   return tx
     .select({
       id: ticketTypesTable.id,

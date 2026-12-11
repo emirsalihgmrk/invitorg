@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_SEATS_PER_ORDER } from "@/constants/order";
 import { createOrderItemRowSchema, createOrderRowSchema, createPaymentRowSchema } from "@/db/rows";
 import type { EventRow, OrderItemRow, OrderRow, PaymentRow, TicketTypeRow } from "@/db/rows";
+import type { EventSummary } from "@/schemas/event";
 import type { User } from "@/schemas/user";
 
 // ── Query types ──
@@ -23,7 +24,8 @@ export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | 
 
 export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
   order: Pick<OrderRow, "id" | "eventId" | "total" | "expiresAt"> & {
-    items: Pick<OrderItemRow, "ticketTypeId" | "quantity">[];
+    event: EventSummary;
+    items: Pick<OrderItem, "ticketTypeId" | "quantity" | "ticketType">[];
     // The buyer, whose name goes on the tickets.
     user: Pick<User, "name" | "email">;
   };
@@ -31,6 +33,9 @@ export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
 
 // An item of an order that takes seats: paid, or pending and not yet expired.
 export type HeldOrderItem = Pick<OrderItemRow, "ticketTypeId" | "quantity">;
+
+// What placing an order checks and prices under lock.
+export type LockedTicketType = Pick<TicketTypeRow, "id" | "name" | "price" | "quota">;
 
 // ── DAL input schemas ──
 

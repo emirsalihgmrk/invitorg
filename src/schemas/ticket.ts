@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
 import { createTicketRowSchema } from "@/db/rows";
+import type { TicketRow, TicketTypeRow } from "@/db/rows";
 
 // ── DAL input schemas ──
 
@@ -13,3 +14,10 @@ export const createTicketSchema = createTicketRowSchema.pick({
   qrToken: true,
 });
 export type CreateTicketInput = z.infer<typeof createTicketSchema>;
+
+// ── Service result types ──
+
+// A ticket just issued for a paid order, as the tickets email shows it.
+export type IssuedTicket = Pick<TicketRow, "ticketTypeId" | "holderName" | "qrToken"> & {
+  ticketType: Pick<TicketTypeRow, "name">;
+};

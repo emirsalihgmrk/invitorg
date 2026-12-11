@@ -1,8 +1,8 @@
 # Backend Conventions
 
-Covers `constants/`, `db/`, `schemas/`, `dal/`, `services/`, `actions/` and `lib/`. Cross-cutting
-naming and import rules are in [`code-style.md`](./code-style.md). **(lint)** marks rules that
-`pnpm lint` enforces.
+Covers `constants/`, `db/`, `schemas/`, `dal/`, `services/`, `actions/`, `lib/` and `emails/`.
+Cross-cutting naming and import rules are in [`code-style.md`](./code-style.md). **(lint)** marks
+rules that `pnpm lint` enforces.
 
 ---
 
@@ -18,18 +18,19 @@ column-types┘                          ↑    ↑
 Each layer may import only from the layers listed for it. Every upward or skipping edge is a lint
 error **(lint)**:
 
-| Layer                     | May import                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `constants/`              | other constants                                                                                              |
-| `schemas/column-types.ts` | `zod`, constants                                                                                             |
-| `db/`                     | constants, `column-types`, `@/env`                                                                           |
-| `schemas/`                | `db/rows`, other schemas, constants                                                                          |
-| `dal/`                    | `db`, schemas, constants                                                                                     |
-| `services/`               | its own module's `dal/*/queries`, any `dal/*/mutations`, other services, schemas, constants, `lib/`, `@/env` |
-| `actions/`                | services, schemas, constants, `lib/action`                                                                   |
-| `app/`, `components/`     | services, actions, schemas, constants, `lib/utils`, `lib/auth-client`                                        |
-| `app/api/**` (handlers)   | services, schemas, constants, `lib/`                                                                         |
-| `lib/`                    | `db`, schemas, constants, `@/env`, other `lib/` (infrastructure, never feature layers)                       |
+| Layer                     | May import                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `constants/`              | other constants                                                                                                         |
+| `schemas/column-types.ts` | `zod`, constants                                                                                                        |
+| `db/`                     | constants, `column-types`, `@/env`                                                                                      |
+| `schemas/`                | `db/rows`, other schemas, constants                                                                                     |
+| `dal/`                    | `db`, schemas, constants                                                                                                |
+| `services/`               | its own module's `dal/*/queries`, any `dal/*/mutations`, other services, schemas, constants, `lib/`, `@/env`, `emails/` |
+| `emails/`                 | schemas, constants, `lib/utils`, other emails                                                                           |
+| `actions/`                | services, schemas, constants, `lib/action`                                                                              |
+| `app/`, `components/`     | services, actions, schemas, constants, `lib/utils`, `lib/auth-client`                                                   |
+| `app/api/**` (handlers)   | services, schemas, constants, `lib/`                                                                                    |
+| `lib/`                    | `db`, schemas, constants, `@/env`, other `lib/` (infrastructure, never feature layers)                                  |
 
 - **Auth and business logic live only in services.** The DAL and actions contain neither.
 - **Nothing calls upward.** The DAL never calls a service; a service never calls an action.
@@ -176,6 +177,15 @@ derive from earlier ones.
 ### Service result types
 
 - Shapes a service returns that don't come from a DAL read (`CheckInOutcome`, `EventOccupancy`).
+
+Query types and service result types derive from `<Entity>Row` with an explicit `Pick`, or reuse a
+named shape:
+
+- Name a shape only for a concept its users change together (`TicketType`, `EventSummary`). A read
+  that merely matches one picks its own columns (`LockedTicketType`).
+- Never derive from an input schema: inputs grow, and insert schemas make columns optional.
+- Never take a relation's shape from another read (`OrderDetail["event"]`). Picking scalar fields
+  by name is fine.
 
 Every schema exports its `z.infer` type: `<Name>Schema` → `<Name>Input`.
 
@@ -367,6 +377,9 @@ map the result to a response. No logic of their own.
   `lib/<name>.ts` that hides the SDK and reads its keys from `@/env`. It has no domain logic.
 - Services decide when to call them and what to send. Copy that reaches users (email subjects and
   bodies) is written in the service or next to the wrapper, in Turkish.
+- Email bodies are react-email components in `src/emails/<name>-email.tsx` (default export, props
+  only). The service renders them (`render`, `toPlainText` from `react-email`) and sends through
+  `lib/email`. Preview with `pnpm email`.
 - Secrets and tokens (`qrToken`, invitation codes, slugs) come from `randomToken()` in
   `lib/tokens.ts`, never `Math.random()`.
 - Generic id checks live in `lib/ids.ts` (`isUuid`), not in a module's schema file: they carry no

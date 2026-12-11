@@ -27,6 +27,9 @@ export type EventDetail = Pick<
 
 export type TicketType = Pick<TicketTypeRow, "id" | "name" | "price" | "quota">;
 
+// An event as emails and summaries show it.
+export type EventSummary = Pick<EventRow, "title" | "venue" | "startsAt">;
+
 // ── DAL input schemas ──
 
 // Blank optional text is stored as NULL rather than an empty string.

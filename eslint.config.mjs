@@ -31,32 +31,62 @@ const RELATIVE_IMPORTS = {
 const layer = (group, message) => ({ group, message });
 
 const UI_FORBIDDEN = layer(
-  ["@/db", "@/db/*", "@/dal/*", "@/env", "@/lib/*", "!@/lib/utils", "!@/lib/auth-client"],
+  [
+    "@/db",
+    "@/db/*",
+    "@/dal/*",
+    "@/emails/*",
+    "@/env",
+    "@/lib/*",
+    "!@/lib/utils",
+    "!@/lib/auth-client",
+  ],
   "UI reads data through services and writes through actions.",
 );
 const HANDLER_FORBIDDEN = layer(
-  ["@/db", "@/db/*", "@/dal/*"],
+  ["@/db", "@/db/*", "@/dal/*", "@/emails/*"],
   "Route handlers verify the request and call one service.",
 );
 const ACTION_FORBIDDEN = layer(
-  ["@/db", "@/db/*", "@/dal/*", "@/env", "@/lib/*", "!@/lib/action"],
+  ["@/db", "@/db/*", "@/dal/*", "@/emails/*", "@/env", "@/lib/*", "!@/lib/action"],
   "Actions only call services.",
 );
 const DAL_FORBIDDEN = layer(
-  ["@/services/*", "@/actions/*", "@/lib/*", "@/env"],
+  ["@/services/*", "@/actions/*", "@/emails/*", "@/lib/*", "@/env"],
   "The DAL never calls upward.",
 );
 const SCHEMA_FORBIDDEN = layer(
-  ["@/db/*", "!@/db/rows", "@/dal/*", "@/services/*", "@/actions/*", "@/lib/*", "@/env"],
+  [
+    "@/db/*",
+    "!@/db/rows",
+    "@/dal/*",
+    "@/services/*",
+    "@/actions/*",
+    "@/emails/*",
+    "@/lib/*",
+    "@/env",
+  ],
   "Schemas derive only from @/db/rows and other schemas.",
 );
 const DB_FORBIDDEN = layer(
-  ["@/dal/*", "@/services/*", "@/actions/*", "@/lib/*", "@/schemas/*", "!@/schemas/column-types"],
+  [
+    "@/dal/*",
+    "@/services/*",
+    "@/actions/*",
+    "@/emails/*",
+    "@/lib/*",
+    "@/schemas/*",
+    "!@/schemas/column-types",
+  ],
   "db/ sits below schemas/: it may import only constants, column-types and @/env.",
 );
 const LIB_FORBIDDEN = layer(
-  ["@/dal/*", "@/services/*", "@/actions/*"],
+  ["@/dal/*", "@/services/*", "@/actions/*", "@/emails/*"],
   "lib/ holds infrastructure and never depends on feature layers.",
+);
+const EMAILS_FORBIDDEN = layer(
+  ["@/db", "@/db/*", "@/dal/*", "@/services/*", "@/actions/*", "@/env", "@/lib/*", "!@/lib/utils"],
+  "Email templates only render props; services render them and send through lib/email.",
 );
 const CONSTANTS_FORBIDDEN = layer(
   ["@/*", "!@/constants/*"],
@@ -180,6 +210,7 @@ const eslintConfig = defineConfig([
   },
   { files: ["src/db/**/*.ts"], rules: restrict({ columnTypes: false, patterns: [DB_FORBIDDEN] }) },
   { files: ["src/lib/**/*.ts"], rules: restrict({ patterns: [LIB_FORBIDDEN] }) },
+  { files: ["src/emails/**/*.tsx"], rules: restrict({ patterns: [EMAILS_FORBIDDEN] }) },
   { files: ["src/constants/**/*.ts"], rules: restrict({ patterns: [CONSTANTS_FORBIDDEN] }) },
   {
     // JSONB shapes sit *below* db/schema/ in the dependency graph (it imports

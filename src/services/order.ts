@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { cache } from "react";
 
 import { isEventOnSale } from "@/constants/event";
@@ -34,19 +34,23 @@ import {
   retrieveCheckoutForm,
 } from "@/lib/iyzico";
 import { randomToken } from "@/lib/tokens";
+import type { EventSummary } from "@/schemas/event";
 import { placeOrderSchema } from "@/schemas/order";
 import type {
   CreateOrderItemInput,
   HeldOrderItem,
   OrderDetail,
+  OrderItem,
   PaymentConfirmation,
   PaymentDetail,
   PlaceOrderInput,
   TicketTypeAvailability,
 } from "@/schemas/order";
+import type { IssuedTicket } from "@/schemas/ticket";
 import type { User } from "@/schemas/user";
 import { getCurrentUserService } from "@/services/auth";
 import { getEventBySlugService } from "@/services/event";
+import { sendTicketsEmailService } from "@/services/ticket";
 
 // ── Helpers ──
 
@@ -66,27 +70,55 @@ function getHolderName({ name, email }: Pick<User, "name" | "email">): string {
 }
 
 // Locks the order's ticket types first, in the same order as placeOrderService,
-// so no checkout can count seats between the hold check and the update. False
+// so no checkout can count seats between the hold check and the update. Null
 // when the hold is over or the order is no longer pending (cancelled, or paid
 // in another tab). Issues one ticket per seat in the same transaction, so only
 // the confirmation that wins the guarded update issues them, and only once.
 async function markOrderPaid(
-  order: Pick<PaymentDetail["order"], "id" | "eventId" | "expiresAt" | "items">,
+  order: Pick<OrderDetail, "id" | "eventId" | "expiresAt"> & {
+    items: Pick<OrderItem, "ticketTypeId" | "quantity" | "ticketType">[];
+  },
   holderName: string,
   tx: Transaction,
-): Promise<boolean> {
+): Promise<IssuedTicket[] | null> {
   await lockTicketTypes(
     order.items.map(({ ticketTypeId }) => ticketTypeId),
     tx,
   );
-  if (isOrderHoldExpired("pending", order.expiresAt, new Date())) return false;
-  if (!(await updateOrder(order.id, "pending", { status: "paid" }, tx))) return false;
+  if (isOrderHoldExpired("pending", order.expiresAt, new Date())) return null;
+  if (!(await updateOrder(order.id, "pending", { status: "paid" }, tx))) return null;
 
-  const tickets = order.items.flatMap(({ ticketTypeId, quantity }) =>
-    Array.from({ length: quantity }, () => ({ ticketTypeId, holderName, qrToken: randomToken() })),
+  const tickets = order.items.flatMap(({ ticketTypeId, quantity, ticketType }) =>
+    Array.from({ length: quantity }, () => ({
+      ticketTypeId,
+      holderName,
+      qrToken: randomToken(),
+      ticketType,
+    })),
   );
-  await createTickets(order.id, order.eventId, tickets, tx);
-  return true;
+  await createTickets(
+    order.id,
+    order.eventId,
+    tickets.map(({ ticketTypeId, qrToken }) => ({ ticketTypeId, holderName, qrToken })),
+    tx,
+  );
+  return tickets;
+}
+
+// After the response, so a failed email never fails the payment. The origin is
+// read first: `after` runs once the request is over.
+async function scheduleTicketsEmail(
+  recipient: Pick<User, "name" | "email">,
+  orderId: string,
+  event: EventSummary,
+  tickets: IssuedTicket[],
+): Promise<void> {
+  const { origin } = await getRequestContext();
+  after(() =>
+    sendTicketsEmailService(recipient, `${origin}/orders/${orderId}`, event, tickets).catch(
+      (error: unknown) => console.error(error),
+    ),
+  );
 }
 
 // Gives back a payment the order cannot take. A cancel leaves no trace on the
@@ -299,8 +331,9 @@ export async function confirmFreeOrderService(orderId: string): Promise<void> {
   assertPendingOrder(order);
   if (order.total !== 0) throw new AppError("Bu sipariş için ödeme gerekiyor");
 
-  const isPaid = await db.transaction((tx) => markOrderPaid(order, getHolderName(user), tx));
-  if (!isPaid) throw new AppError("Bu sipariş artık onaylanamaz");
+  const tickets = await db.transaction((tx) => markOrderPaid(order, getHolderName(user), tx));
+  if (!tickets) throw new AppError("Bu sipariş artık onaylanamaz");
+  await scheduleTicketsEmail(user, order.id, order.event, tickets);
 }
 
 // Records the result of a checkout attempt. Called by the payment callback and
@@ -338,20 +371,28 @@ export async function confirmPaymentService(token: string): Promise<PaymentConfi
     result.paidAmount === order.total &&
     result.currency === "TRY";
 
-  const mustCancel = await db.transaction(async (tx) => {
+  // Null when another confirmation settled this payment first; otherwise the
+  // tickets issued, or null tickets when the order cannot take the payment.
+  const outcome = await db.transaction(async (tx) => {
     const won = await updatePayment(
       payment.id,
       payment.status,
       { status: "succeeded", rawPayload: result.raw },
       tx,
     );
-    if (!won) return false;
-    return !(isExpectedPayment && (await markOrderPaid(order, getHolderName(order.user), tx)));
+    if (!won) return null;
+    const holderName = getHolderName(order.user);
+    return { tickets: isExpectedPayment ? await markOrderPaid(order, holderName, tx) : null };
   });
+
+  if (outcome?.tickets) {
+    await scheduleTicketsEmail(order.user, order.id, order.event, outcome.tickets);
+  }
 
   // A payment the order cannot take (the hold is over, or another attempt paid
   // it) is given back. Outside the transaction, so a slow provider call never
   // holds the seat locks.
+  const mustCancel = outcome !== null && !outcome.tickets;
   if (mustCancel && result.paymentId) {
     try {
       await reversePayment(result.paymentId, result.paidAmount);

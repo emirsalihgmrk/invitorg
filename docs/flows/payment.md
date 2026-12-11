@@ -81,6 +81,7 @@ sequenceDiagram
     App->>Iyz: retrieve checkout form result
     App->>DB: payment → succeeded, order → paid, tickets issued (one transaction)
     App-->>Guest: 303 to /orders/[orderId], "Siparişiniz onaylandı"
+    App->>Guest: tickets email with QR codes (after the response)
     Iyz->>App: webhook (same token), finds it already settled
 ```
 
@@ -155,14 +156,18 @@ Neither request is trusted for the result: the service always asks iyzico itself
    `qrToken` (`randomToken()`). Only the confirmation that wins the guarded update issues tickets,
    so a repeated callback or webhook never issues them twice. Seats are not named yet: every
    ticket carries the buyer's name, or their email when the name is empty.
-5. If the payment won but the order could not take it (step 3 mismatch, hold over, order no
+5. The confirmation that issued the tickets emails them to the buyer in `after()`
+   (`sendTicketsEmailService`, `src/services/ticket.ts`): one QR code per ticket, embedded as an
+   inline attachment, and a link to the order page. A failed email is logged and never fails the
+   payment.
+6. If the payment won but the order could not take it (step 3 mismatch, hold over, order no
    longer pending), the money is given back **after** the transaction, so a slow iyzico call never
    holds the seat locks (§5).
 
 ### 2.5 Free orders: `confirmFreeOrderService`
 
 An order with `total = 0` never touches iyzico. "Bileti onayla" runs `markOrderPaid` directly under
-the same lock and hold check, and issues the tickets the same way.
+the same lock and hold check, and issues and emails the tickets the same way.
 
 ---
 
@@ -307,6 +312,7 @@ reconciliation against iyzico's reporting API replaces this (see `todo.md`).
   card briefly shows two charges.
 - **The refund notice on the order page** ("Tutar kartınıza yansımaz") is true for a cancel, not
   for a refund, which does show on the statement.
+- **A tickets email that failed to send is not retried.** It is only logged.
 - **Local development has no webhook:** iyzico cannot reach `localhost`, so only the callback
   arrives; a payment whose callback failed stays as it is.
 
@@ -320,6 +326,7 @@ reconciliation against iyzico's reporting API replaces this (see `todo.md`).
 | Order and payment services                                             | `src/services/order.ts`                                                              |
 | Queries and guarded writes                                             | `src/dal/order/{queries,mutations}.ts`                                               |
 | Ticket issuing                                                         | `src/dal/ticket/mutations.ts`                                                        |
+| Tickets email (template, QR image)                                     | `src/services/ticket.ts`, `src/emails/tickets-email.tsx`, `src/lib/qr.ts`            |
 | iyzico client (checkout, cancel, refund, reporting, webhook signature) | `src/lib/iyzico.ts`                                                                  |
 | Cron secret check                                                      | `src/lib/cron.ts`                                                                    |
 | Callback / webhook / cron routes                                       | `src/app/api/{payments/iyzico/callback,webhooks/iyzico,cron/expire-orders}/route.ts` |

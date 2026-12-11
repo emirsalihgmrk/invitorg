@@ -25,6 +25,7 @@ export const createOrderItemRowSchema = createInsertSchema(orderItemsTable);
 export type PaymentRow = typeof paymentsTable.$inferSelect;
 export const createPaymentRowSchema = createInsertSchema(paymentsTable);
 
+export type TicketRow = typeof ticketsTable.$inferSelect;
 export const createTicketRowSchema = createInsertSchema(ticketsTable);
 
 export const userRowSchema = createSelectSchema(userTable);

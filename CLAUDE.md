@@ -18,6 +18,7 @@ pnpm db:generate    # generate a migration from src/db/schema/ into drizzle/
 pnpm db:migrate     # apply migrations (uses DATABASE_URL_UNPOOLED)
 pnpm vercel-build   # Vercel build command: migrate, then build (preview runs on its own Neon branch)
 pnpm db:studio      # Drizzle Studio
+pnpm email          # preview the email templates in src/emails/
 ```
 
 A change is done when `lint`, `format:check`, `typecheck` and `build` all pass.
@@ -33,7 +34,7 @@ Start every new piece of work on its own branch off `main`; never commit to `mai
 
 Next.js 16 (App Router, React 19, React Compiler, `cacheComponents`) · Drizzle ORM (+ drizzle-zod) ·
 PostgreSQL on Neon (WebSocket driver) · better-auth (email OTP + Google) · Resend · Zod v4 ·
-Tailwind CSS v4 with shadcn (Base UI) · pnpm.
+Tailwind CSS v4 with shadcn (Base UI) · react-email · pnpm.
 
 ## Conventions
 
@@ -58,7 +59,8 @@ src/
   dal/          # raw Drizzle, per module: {queries,mutations}.ts
   schemas/      # Zod DTOs per module; column-types.ts = JSONB shapes (below db/)
   constants/    # value arrays + literal types; source of the DB enums
-  lib/          # auth.ts, auth-client.ts, action.ts (ActionResult), errors.ts (AppError), email.ts, ids.ts, iyzico.ts, tokens.ts, utils.ts
+  emails/       # react-email templates, rendered by services
+  lib/          # auth.ts, auth-client.ts, action.ts (ActionResult), errors.ts (AppError), email.ts, ids.ts, iyzico.ts, qr.ts, tokens.ts, utils.ts
   db/           # schema/ (tables per area), rows.ts (generated row schemas), index.ts (db)
   components/   # shared/ (app-wide) and ui/ (shadcn)
   env.ts        # validated environment (server-only)
