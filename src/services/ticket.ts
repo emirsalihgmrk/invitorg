@@ -1,12 +1,48 @@
-import { createElement } from "react";
+import { cache, createElement } from "react";
 import { render, toPlainText } from "react-email";
 
+import { isEventOver } from "@/constants/event";
+import { getTickets } from "@/dal/ticket/queries";
 import TicketsEmail from "@/emails/tickets-email";
 import { sendEmail } from "@/lib/email";
-import { createQrCodeImage } from "@/lib/qr";
+import { isUuid } from "@/lib/ids";
+import { createQrCodeImage, createQrCodeSvg } from "@/lib/qr";
 import type { EventSummary } from "@/schemas/event";
-import type { IssuedTicket } from "@/schemas/ticket";
+import type { IssuedTicket, TicketListItem, TicketWithQrCode } from "@/schemas/ticket";
 import type { User } from "@/schemas/user";
+import { getCurrentUserService } from "@/services/auth";
+
+// ── Helpers ──
+
+// Only a ticket that can still get someone in shows its QR code.
+function isTicketUsable(ticket: TicketListItem, now: Date): boolean {
+  return (
+    ticket.status === "active" &&
+    ticket.checkedInAt === null &&
+    !isEventOver(ticket.event.status, ticket.event.startsAt, now)
+  );
+}
+
+// ── Reads ──
+
+// The signed-in user's tickets, soonest event first; only one order's when
+// `orderId` is given.
+export const getTicketsService = cache(async (orderId?: string): Promise<TicketWithQrCode[]> => {
+  if (orderId !== undefined && !isUuid(orderId)) return [];
+  const user = await getCurrentUserService();
+  if (!user) return [];
+
+  const tickets = await getTickets(user.id, orderId ?? null);
+  tickets.sort((a, b) => a.event.startsAt.getTime() - b.event.startsAt.getTime());
+
+  const now = new Date();
+  return Promise.all(
+    tickets.map(async (ticket) => ({
+      ...ticket,
+      qrCodeSvg: isTicketUsable(ticket, now) ? await createQrCodeSvg(ticket.qrToken) : null,
+    })),
+  );
+});
 
 // ── Mutations ──
 

@@ -70,7 +70,7 @@ export default function OrderSummary({ order }: OrderSummaryProps) {
           <div className="flex flex-col gap-1">
             <h2 className="font-serif text-2xl font-semibold">Siparişiniz onaylandı</h2>
             <p className="text-sm leading-relaxed text-primary-foreground/85">
-              Biletleriniz sizin için ayrıldı.
+              Biletleriniz aşağıda ve e-postanızda.
             </p>
           </div>
         </section>

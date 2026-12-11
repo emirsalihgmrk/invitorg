@@ -1,7 +1,17 @@
 import type { z } from "zod";
 
 import { createTicketRowSchema } from "@/db/rows";
-import type { TicketRow, TicketTypeRow } from "@/db/rows";
+import type { EventRow, TicketRow, TicketTypeRow } from "@/db/rows";
+
+// ── Query types ──
+
+export type TicketListItem = Pick<
+  TicketRow,
+  "id" | "orderId" | "qrToken" | "holderName" | "status" | "checkedInAt"
+> & {
+  event: Pick<EventRow, "slug" | "title" | "venue" | "startsAt" | "status">;
+  ticketType: Pick<TicketTypeRow, "name">;
+};
 
 // ── DAL input schemas ──
 
@@ -21,3 +31,6 @@ export type CreateTicketInput = z.infer<typeof createTicketSchema>;
 export type IssuedTicket = Pick<TicketRow, "ticketTypeId" | "holderName" | "qrToken"> & {
   ticketType: Pick<TicketTypeRow, "name">;
 };
+
+// `qrCodeSvg` is null once the ticket can no longer get anyone in.
+export type TicketWithQrCode = TicketListItem & { qrCodeSvg: string | null };

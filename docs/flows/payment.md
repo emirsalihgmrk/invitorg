@@ -331,5 +331,6 @@ reconciliation against iyzico's reporting API replaces this (see `todo.md`).
 | Cron secret check                                                      | `src/lib/cron.ts`                                                                    |
 | Callback / webhook / cron routes                                       | `src/app/api/{payments/iyzico/callback,webhooks/iyzico,cron/expire-orders}/route.ts` |
 | Server actions                                                         | `src/actions/order.ts`                                                               |
-| Order page                                                             | `src/app/orders/[orderId]/`                                                          |
+| Order page (with its tickets)                                          | `src/app/orders/[orderId]/`                                                          |
+| Tickets page, ticket reads                                             | `src/app/tickets/`, `src/services/ticket.ts`, `src/dal/ticket/queries.ts`            |
 | Schedule                                                               | `vercel.json`                                                                        |

@@ -24,6 +24,9 @@ export default async function HeaderAccount() {
       <span className="hidden truncate text-sm text-muted-foreground sm:block">
         {user.name || user.email}
       </span>
+      <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/tickets" />}>
+        Biletlerim
+      </Button>
       <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/dashboard" />}>
         Panel
       </Button>

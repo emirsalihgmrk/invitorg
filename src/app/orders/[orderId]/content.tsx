@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOrderService } from "@/services/order";
 
 import OrderSummary from "./_components/order-summary";
+import OrderTickets, { OrderTicketsFallback } from "./_components/order-tickets";
 
 interface ContentProps {
   params: PageProps<"/orders/[orderId]">["params"];
@@ -14,7 +16,16 @@ export default async function Content({ params }: ContentProps) {
   const order = await getOrderService(orderId);
   if (!order) notFound();
 
-  return <OrderSummary order={order} />;
+  return (
+    <>
+      <OrderSummary order={order} />
+      {order.status === "paid" && (
+        <Suspense fallback={<OrderTicketsFallback />}>
+          <OrderTickets orderId={order.id} />
+        </Suspense>
+      )}
+    </>
+  );
 }
 
 export function ContentFallback() {

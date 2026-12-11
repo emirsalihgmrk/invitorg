@@ -31,6 +31,15 @@ export function isEventOnSale(status: EventStatus, startsAt: Date, now: Date): b
   return status === "published" && startsAt > now;
 }
 
+// Late guests still need their ticket after the start, so an event counts as
+// over only this long after it began.
+export const CHECK_IN_WINDOW_HOURS = 12;
+
+export function isEventOver(status: EventStatus, startsAt: Date, now: Date): boolean {
+  if (status === "cancelled" || status === "completed") return true;
+  return startsAt.getTime() + CHECK_IN_WINDOW_HOURS * 3_600_000 <= now.getTime();
+}
+
 // A published event may already have orders, so it is cancelled instead.
 export function isEventDeletable(status: EventStatus): boolean {
   return status === "draft";
