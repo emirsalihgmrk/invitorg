@@ -20,6 +20,7 @@ import {
   updatePayment,
 } from "@/dal/order/mutations";
 import { getOrder, getOrderItems, getPayment, lockTicketTypes } from "@/dal/order/queries";
+import { createTickets } from "@/dal/ticket/mutations";
 import { db } from "@/db";
 import type { Transaction } from "@/db";
 import { env } from "@/env";
@@ -32,6 +33,7 @@ import {
   refundPayment,
   retrieveCheckoutForm,
 } from "@/lib/iyzico";
+import { randomToken } from "@/lib/tokens";
 import { placeOrderSchema } from "@/schemas/order";
 import type {
   CreateOrderItemInput,
@@ -42,6 +44,7 @@ import type {
   PlaceOrderInput,
   TicketTypeAvailability,
 } from "@/schemas/order";
+import type { User } from "@/schemas/user";
 import { getCurrentUserService } from "@/services/auth";
 import { getEventBySlugService } from "@/services/event";
 
@@ -56,17 +59,34 @@ function countHeldSeats(items: HeldOrderItem[]): Map<string, number> {
   return held;
 }
 
+// Seats are not named yet, so every ticket of an order carries the buyer's
+// name; one signed in by email code may have none.
+function getHolderName({ name, email }: Pick<User, "name" | "email">): string {
+  return name.trim() || email;
+}
+
 // Locks the order's ticket types first, in the same order as placeOrderService,
 // so no checkout can count seats between the hold check and the update. False
 // when the hold is over or the order is no longer pending (cancelled, or paid
-// in another tab).
-async function markOrderPaid(order: PaymentDetail["order"], tx: Transaction): Promise<boolean> {
+// in another tab). Issues one ticket per seat in the same transaction, so only
+// the confirmation that wins the guarded update issues them, and only once.
+async function markOrderPaid(
+  order: Pick<PaymentDetail["order"], "id" | "eventId" | "expiresAt" | "items">,
+  holderName: string,
+  tx: Transaction,
+): Promise<boolean> {
   await lockTicketTypes(
     order.items.map(({ ticketTypeId }) => ticketTypeId),
     tx,
   );
   if (isOrderHoldExpired("pending", order.expiresAt, new Date())) return false;
-  return (await updateOrder(order.id, "pending", { status: "paid" }, tx)) !== undefined;
+  if (!(await updateOrder(order.id, "pending", { status: "paid" }, tx))) return false;
+
+  const tickets = order.items.flatMap(({ ticketTypeId, quantity }) =>
+    Array.from({ length: quantity }, () => ({ ticketTypeId, holderName, qrToken: randomToken() })),
+  );
+  await createTickets(order.id, order.eventId, tickets, tx);
+  return true;
 }
 
 // Gives back a payment the order cannot take. A cancel leaves no trace on the
@@ -279,7 +299,7 @@ export async function confirmFreeOrderService(orderId: string): Promise<void> {
   assertPendingOrder(order);
   if (order.total !== 0) throw new AppError("Bu sipariş için ödeme gerekiyor");
 
-  const isPaid = await db.transaction((tx) => markOrderPaid(order, tx));
+  const isPaid = await db.transaction((tx) => markOrderPaid(order, getHolderName(user), tx));
   if (!isPaid) throw new AppError("Bu sipariş artık onaylanamaz");
 }
 
@@ -326,7 +346,7 @@ export async function confirmPaymentService(token: string): Promise<PaymentConfi
       tx,
     );
     if (!won) return false;
-    return !(isExpectedPayment && (await markOrderPaid(order, tx)));
+    return !(isExpectedPayment && (await markOrderPaid(order, getHolderName(order.user), tx)));
   });
 
   // A payment the order cannot take (the hold is over, or another attempt paid

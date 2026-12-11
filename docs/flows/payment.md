@@ -79,7 +79,7 @@ sequenceDiagram
     Iyz-->>Guest: form POST to /api/payments/iyzico/callback
     Guest->>App: callback (token)
     App->>Iyz: retrieve checkout form result
-    App->>DB: payment → succeeded, order → paid (one transaction)
+    App->>DB: payment → succeeded, order → paid, tickets issued (one transaction)
     App-->>Guest: 303 to /orders/[orderId], "Siparişiniz onaylandı"
     Iyz->>App: webhook (same token), finds it already settled
 ```
@@ -150,8 +150,11 @@ Neither request is trusted for the result: the service always asks iyzico itself
 3. On `SUCCESS`, the payment must match the order exactly, as read from iyzico: `fraudStatus = 1`,
    `basketId` = order id, `paidAmount` = order total, currency `TRY`.
 4. One transaction: payment `pending|failed → succeeded` (guarded), then `markOrderPaid`, which
-   locks the ticket types like `placeOrderService`, checks that the hold is still live and moves
-   the order `pending → paid` (guarded).
+   locks the ticket types like `placeOrderService`, checks that the hold is still live, moves
+   the order `pending → paid` (guarded) and issues one `tickets` row per seat, each with its own
+   `qrToken` (`randomToken()`). Only the confirmation that wins the guarded update issues tickets,
+   so a repeated callback or webhook never issues them twice. Seats are not named yet: every
+   ticket carries the buyer's name, or their email when the name is empty.
 5. If the payment won but the order could not take it (step 3 mismatch, hold over, order no
    longer pending), the money is given back **after** the transaction, so a slow iyzico call never
    holds the seat locks (§5).
@@ -159,7 +162,7 @@ Neither request is trusted for the result: the service always asks iyzico itself
 ### 2.5 Free orders: `confirmFreeOrderService`
 
 An order with `total = 0` never touches iyzico. "Bileti onayla" runs `markOrderPaid` directly under
-the same lock and hold check.
+the same lock and hold check, and issues the tickets the same way.
 
 ---
 
@@ -304,7 +307,6 @@ reconciliation against iyzico's reporting API replaces this (see `todo.md`).
   card briefly shows two charges.
 - **The refund notice on the order page** ("Tutar kartınıza yansımaz") is true for a cancel, not
   for a refund, which does show on the statement.
-- **Tickets are not issued yet.** A paid order has no `tickets` rows until the QR ticket step.
 - **Local development has no webhook:** iyzico cannot reach `localhost`, so only the callback
   arrives; a payment whose callback failed stays as it is.
 
@@ -317,6 +319,7 @@ reconciliation against iyzico's reporting API replaces this (see `todo.md`).
 | Statuses, transitions and hold rules                                   | `src/constants/order.ts`                                                             |
 | Order and payment services                                             | `src/services/order.ts`                                                              |
 | Queries and guarded writes                                             | `src/dal/order/{queries,mutations}.ts`                                               |
+| Ticket issuing                                                         | `src/dal/ticket/mutations.ts`                                                        |
 | iyzico client (checkout, cancel, refund, reporting, webhook signature) | `src/lib/iyzico.ts`                                                                  |
 | Cron secret check                                                      | `src/lib/cron.ts`                                                                    |
 | Callback / webhook / cron routes                                       | `src/app/api/{payments/iyzico/callback,webhooks/iyzico,cron/expire-orders}/route.ts` |

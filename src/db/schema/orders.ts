@@ -130,9 +130,11 @@ export const checkInLogsTable = pgTable(
 // ── Relations ──
 
 export const ordersRelations = relations(ordersTable, ({ one, many }) => ({
+  user: one(userTable, { fields: [ordersTable.userId], references: [userTable.id] }),
   event: one(eventsTable, { fields: [ordersTable.eventId], references: [eventsTable.id] }),
   items: many(orderItemsTable),
   payments: many(paymentsTable),
+  tickets: many(ticketsTable),
 }));
 
 export const paymentsRelations = relations(paymentsTable, ({ one }) => ({
@@ -143,6 +145,15 @@ export const orderItemsRelations = relations(orderItemsTable, ({ one }) => ({
   order: one(ordersTable, { fields: [orderItemsTable.orderId], references: [ordersTable.id] }),
   ticketType: one(ticketTypesTable, {
     fields: [orderItemsTable.ticketTypeId],
+    references: [ticketTypesTable.id],
+  }),
+}));
+
+export const ticketsRelations = relations(ticketsTable, ({ one }) => ({
+  order: one(ordersTable, { fields: [ticketsTable.orderId], references: [ordersTable.id] }),
+  event: one(eventsTable, { fields: [ticketsTable.eventId], references: [eventsTable.id] }),
+  ticketType: one(ticketTypesTable, {
+    fields: [ticketsTable.ticketTypeId],
     references: [ticketTypesTable.id],
   }),
 }));

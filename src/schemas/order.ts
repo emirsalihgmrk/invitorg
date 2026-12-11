@@ -3,10 +3,14 @@ import { z } from "zod";
 import { MAX_SEATS_PER_ORDER } from "@/constants/order";
 import { createOrderItemRowSchema, createOrderRowSchema, createPaymentRowSchema } from "@/db/rows";
 import type { EventRow, OrderItemRow, OrderRow, PaymentRow, TicketTypeRow } from "@/db/rows";
+import type { User } from "@/schemas/user";
 
 // ── Query types ──
 
-export type OrderDetail = Pick<OrderRow, "id" | "userId" | "status" | "total" | "expiresAt"> & {
+export type OrderDetail = Pick<
+  OrderRow,
+  "id" | "userId" | "eventId" | "status" | "total" | "expiresAt"
+> & {
   event: Pick<EventRow, "id" | "slug" | "title" | "venue" | "startsAt">;
   items: OrderItem[];
   // Only the latest checkout attempt, if any.
@@ -18,8 +22,10 @@ export type OrderItem = Pick<OrderItemRow, "id" | "ticketTypeId" | "quantity" | 
 };
 
 export type PaymentDetail = Pick<PaymentRow, "id" | "status"> & {
-  order: Pick<OrderRow, "id" | "total" | "expiresAt"> & {
-    items: Pick<OrderItemRow, "ticketTypeId">[];
+  order: Pick<OrderRow, "id" | "eventId" | "total" | "expiresAt"> & {
+    items: Pick<OrderItemRow, "ticketTypeId" | "quantity">[];
+    // The buyer, whose name goes on the tickets.
+    user: Pick<User, "name" | "email">;
   };
 };
 

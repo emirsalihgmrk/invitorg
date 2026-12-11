@@ -9,7 +9,7 @@ import type { HeldOrderItem, OrderDetail, PaymentDetail } from "@/schemas/order"
 
 export async function getOrder(orderId: string): Promise<OrderDetail | undefined> {
   return db.query.ordersTable.findFirst({
-    columns: { id: true, userId: true, status: true, total: true, expiresAt: true },
+    columns: { id: true, userId: true, eventId: true, status: true, total: true, expiresAt: true },
     where: eq(ordersTable.id, orderId),
     with: {
       event: { columns: { id: true, slug: true, title: true, venue: true, startsAt: true } },
@@ -31,8 +31,11 @@ export async function getPayment(
     where: and(eq(paymentsTable.provider, provider), eq(paymentsTable.providerRef, providerRef)),
     with: {
       order: {
-        columns: { id: true, total: true, expiresAt: true },
-        with: { items: { columns: { ticketTypeId: true } } },
+        columns: { id: true, eventId: true, total: true, expiresAt: true },
+        with: {
+          items: { columns: { ticketTypeId: true, quantity: true } },
+          user: { columns: { name: true, email: true } },
+        },
       },
     },
   });

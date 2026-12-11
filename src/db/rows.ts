@@ -5,6 +5,7 @@ import {
   orderItemsTable,
   ordersTable,
   paymentsTable,
+  ticketsTable,
   ticketTypesTable,
   userTable,
 } from "@/db/schema";
@@ -23,5 +24,7 @@ export const createOrderItemRowSchema = createInsertSchema(orderItemsTable);
 
 export type PaymentRow = typeof paymentsTable.$inferSelect;
 export const createPaymentRowSchema = createInsertSchema(paymentsTable);
+
+export const createTicketRowSchema = createInsertSchema(ticketsTable);
 
 export const userRowSchema = createSelectSchema(userTable);
