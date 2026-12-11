@@ -160,11 +160,11 @@ WaitlistEntry(id, eventId, userId, position)
 - [x] Süresi dolan rezervasyon temizliği (cron)
 - [x] **Çıktı:** Misafir sandbox ödemesiyle bilet alabiliyor
 
-**Hafta 7: QR bilet**
+**Hafta 7: QR bilet** ✅
 
-- [ ] QR üretimi, e-posta gönderimi
-- [ ] "Biletlerim" sayfası
-- [ ] **Çıktı:** Ödeme sonrası QR bilet e-postayla geliyor
+- [x] QR üretimi, e-posta gönderimi
+- [x] "Biletlerim" sayfası
+- [x] **Çıktı:** Ödeme sonrası QR bilet e-postayla geliyor
 
 **Hafta 8: Check-in**
 
