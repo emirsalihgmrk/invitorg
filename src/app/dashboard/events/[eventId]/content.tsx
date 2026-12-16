@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { isCheckInOpen } from "@/constants/event";
 import { canAccessEvent } from "@/policies/event";
 import { getCurrentUserService } from "@/services/auth";
 import { getEventService } from "@/services/event";
@@ -21,10 +22,13 @@ export default async function Content({ params }: ContentProps) {
   const [user, event] = await Promise.all([getCurrentUserService(), getEventService(eventId)]);
   if (!event) notFound();
   const canManage = canAccessEvent(user, "manage", event);
+  const canCheckIn =
+    canAccessEvent(user, "checkIn", event) &&
+    isCheckInOpen(event.status, event.startsAt, new Date());
 
   return (
     <>
-      <EventDetails event={event} canManage={canManage} />
+      <EventDetails event={event} canManage={canManage} canCheckIn={canCheckIn} />
       {canManage && <TicketTypes event={event} />}
       {canAccessEvent(user, "manageStaff", event) && <EventStaff event={event} />}
     </>

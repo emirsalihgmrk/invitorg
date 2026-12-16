@@ -40,6 +40,12 @@ export function isEventOver(status: EventStatus, startsAt: Date, now: Date): boo
   return startsAt.getTime() + CHECK_IN_WINDOW_HOURS * 3_600_000 <= now.getTime();
 }
 
+// Check-in opens once the event is published (no earlier limit, so a guest can
+// come early and the flow can be tried before the day) and closes with it.
+export function isCheckInOpen(status: EventStatus, startsAt: Date, now: Date): boolean {
+  return status === "published" && !isEventOver(status, startsAt, now);
+}
+
 // A published event may already have orders, so it is cancelled instead.
 export function isEventDeletable(status: EventStatus): boolean {
   return status === "draft";
