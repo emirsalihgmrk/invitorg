@@ -1,5 +1,6 @@
-import { connection } from "next/server";
-import { cache } from "react";
+import { after, connection } from "next/server";
+import { cache, createElement } from "react";
+import { render, toPlainText } from "react-email";
 
 import {
   areTicketTypesEditable,
@@ -10,24 +11,31 @@ import {
 } from "@/constants/event";
 import {
   createEvent,
+  createEventStaff,
   createTicketType,
   deleteEvent,
+  deleteEventStaff,
   deleteTicketType,
   updateEvent,
   updateTicketType,
 } from "@/dal/event/mutations";
 import { getEvent, getEventBySlug, getEvents } from "@/dal/event/queries";
+import StaffAssignedEmail from "@/emails/staff-assigned-email";
+import { env } from "@/env";
+import { sendEmail } from "@/lib/email";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { randomToken } from "@/lib/tokens";
 import { canAccessEvent } from "@/policies/event";
 import {
+  addEventStaffSchema,
   createEventSchema,
   createTicketTypeSchema,
   editEventSchema,
   updateTicketTypeSchema,
 } from "@/schemas/event";
 import type {
+  AddEventStaffInput,
   CreateEventInput,
   CreateTicketTypeInput,
   EditEventInput,
@@ -39,6 +47,7 @@ import type {
 } from "@/schemas/event";
 import type { User } from "@/schemas/user";
 import { getCurrentUserService } from "@/services/auth";
+import { getUserByEmailService } from "@/services/user";
 
 // 12 characters from a 32-letter alphabet (60 bits): private events are
 // reachable only by their link, so the slug must not be guessable.
@@ -51,6 +60,33 @@ function assertCanManageEvent(user: User, event: EventWithStaff): void {
   if (!canAccessEvent(user, "manage", event)) {
     throw new AppError("Bu etkinliği yönetme yetkiniz yok");
   }
+}
+
+function assertCanManageStaff(user: User, event: EventWithStaff): void {
+  if (!canAccessEvent(user, "manageStaff", event)) {
+    throw new AppError("Görevlileri yalnızca etkinliğin sahibi yönetebilir");
+  }
+}
+
+async function sendStaffAssignedEmail(
+  staff: User,
+  hostName: string,
+  event: EventWithStaff,
+): Promise<void> {
+  const html = await render(
+    createElement(StaffAssignedEmail, {
+      name: staff.name.trim(),
+      hostName: hostName.trim() || "Etkinliğin sahibi",
+      event,
+      eventUrl: `${env.BETTER_AUTH_URL}/dashboard/events/${event.id}`,
+    }),
+  );
+  await sendEmail({
+    to: staff.email,
+    subject: `Görevli olarak eklendiniz: ${event.title}`,
+    text: toPlainText(html),
+    html,
+  });
 }
 
 function sumQuotas(ticketTypes: TicketType[]): number {
@@ -247,4 +283,51 @@ export async function deleteTicketTypeService(
   const ticketType = findTicketType(event, ticketTypeId);
 
   await deleteTicketType(ticketType.id);
+}
+
+// The staff member must already have an account: check-in needs them signed in.
+export async function addEventStaffService(
+  eventId: string,
+  input: AddEventStaffInput,
+): Promise<void> {
+  const user = await getCurrentUserService();
+  if (!user) throw new AppError("Giriş yapmanız gerekiyor");
+
+  const data = addEventStaffSchema.parse(input);
+
+  const event = await getEventService(eventId);
+  if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageStaff(user, event);
+  if (!isEventEditable(event.status)) {
+    throw new AppError("İptal edilmiş veya tamamlanmış bir etkinliğe görevli eklenemez");
+  }
+  const staff = await getUserByEmailService(data.email);
+  if (!staff) {
+    throw new AppError(
+      "Bu e-postayla kayıtlı kullanıcı yok. Görevlinin önce bir kez giriş yapması gerekiyor",
+    );
+  }
+  if (staff.id === event.hostId) throw new AppError("Etkinliğin sahibi zaten giriş yapabilir");
+
+  const added = await createEventStaff(event.id, staff.id);
+  if (!added) throw new AppError("Bu kişi zaten görevli");
+
+  after(() =>
+    sendStaffAssignedEmail(staff, user.name, event).catch((error: unknown) => console.error(error)),
+  );
+}
+
+export async function removeEventStaffService(eventId: string, userId: string): Promise<void> {
+  const user = await getCurrentUserService();
+  if (!user) throw new AppError("Giriş yapmanız gerekiyor");
+
+  const event = await getEventService(eventId);
+  if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageStaff(user, event);
+  // The user id comes from the client, so it must be staff of this event.
+  if (!event.staff.some((member) => member.userId === userId)) {
+    throw new AppError("Görevli bulunamadı");
+  }
+
+  await deleteEventStaff(event.id, userId);
 }

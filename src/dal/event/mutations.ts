@@ -1,8 +1,8 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import type { Transaction } from "@/db";
-import { eventsTable, ticketTypesTable } from "@/db/schema";
+import { eventStaffTable, eventsTable, ticketTypesTable } from "@/db/schema";
 import type {
   CreateEventInput,
   CreateTicketTypeInput,
@@ -61,4 +61,30 @@ export async function updateTicketType(
 export async function deleteTicketType(ticketTypeId: string, tx?: Transaction): Promise<void> {
   const executor = tx ?? db;
   await executor.delete(ticketTypesTable).where(eq(ticketTypesTable.id, ticketTypeId));
+}
+
+// Nothing when the user is already staff of the event (the primary key).
+export async function createEventStaff(
+  eventId: string,
+  userId: string,
+  tx?: Transaction,
+): Promise<{ userId: string } | undefined> {
+  const executor = tx ?? db;
+  const [row] = await executor
+    .insert(eventStaffTable)
+    .values({ eventId, userId })
+    .onConflictDoNothing()
+    .returning({ userId: eventStaffTable.userId });
+  return row;
+}
+
+export async function deleteEventStaff(
+  eventId: string,
+  userId: string,
+  tx?: Transaction,
+): Promise<void> {
+  const executor = tx ?? db;
+  await executor
+    .delete(eventStaffTable)
+    .where(and(eq(eventStaffTable.eventId, eventId), eq(eventStaffTable.userId, userId)));
 }

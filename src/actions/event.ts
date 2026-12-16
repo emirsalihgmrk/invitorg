@@ -3,12 +3,14 @@
 import { toActionFailure } from "@/lib/action";
 import type { ActionResult } from "@/lib/action";
 import type {
+  AddEventStaffInput,
   CreateEventInput,
   CreateTicketTypeInput,
   EditEventInput,
   UpdateTicketTypeInput,
 } from "@/schemas/event";
 import {
+  addEventStaffService,
   cancelEventService,
   createEventService,
   createTicketTypeService,
@@ -16,6 +18,7 @@ import {
   deleteTicketTypeService,
   editEventService,
   publishEventService,
+  removeEventStaffService,
   updateTicketTypeService,
 } from "@/services/event";
 
@@ -98,6 +101,30 @@ export async function deleteTicketTypeAction(
 ): Promise<ActionResult> {
   try {
     await deleteTicketTypeService(eventId, ticketTypeId);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return toActionFailure(error);
+  }
+}
+
+export async function addEventStaffAction(
+  eventId: string,
+  input: AddEventStaffInput,
+): Promise<ActionResult> {
+  try {
+    await addEventStaffService(eventId, input);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return toActionFailure(error);
+  }
+}
+
+export async function removeEventStaffAction(
+  eventId: string,
+  userId: string,
+): Promise<ActionResult> {
+  try {
+    await removeEventStaffService(eventId, userId);
     return { ok: true, data: undefined };
   } catch (error) {
     return toActionFailure(error);

@@ -118,3 +118,9 @@ export type UpdateTicketTypeInput = z.infer<typeof updateTicketTypeSchema>;
 
 export const editEventSchema = updateEventSchema.omit({ status: true });
 export type EditEventInput = z.infer<typeof editEventSchema>;
+
+// The email only finds the account to add; it is never stored here.
+export const addEventStaffSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Geçerli bir e-posta adresi girin")),
+});
+export type AddEventStaffInput = z.infer<typeof addEventStaffSchema>;

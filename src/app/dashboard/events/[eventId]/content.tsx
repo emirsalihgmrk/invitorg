@@ -6,6 +6,7 @@ import { getCurrentUserService } from "@/services/auth";
 import { getEventService } from "@/services/event";
 
 import EventDetails from "./_components/event-details";
+import EventStaff from "./_components/event-staff";
 import TicketTypes from "./_components/ticket-types";
 
 interface ContentProps {
@@ -25,6 +26,7 @@ export default async function Content({ params }: ContentProps) {
     <>
       <EventDetails event={event} canManage={canManage} />
       {canManage && <TicketTypes event={event} />}
+      {canAccessEvent(user, "manageStaff", event) && <EventStaff event={event} />}
     </>
   );
 }
