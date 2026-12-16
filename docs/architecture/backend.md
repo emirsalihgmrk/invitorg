@@ -249,7 +249,8 @@ services.
 - **Read services mirror the DAL 1:1:** `getX` → `getXService`. The current user is always implicit
   (a service resolves it itself), so names never say "Current" (`getMyTicketsService` is wrong:
   `getTicketsService` already means "the signed-in user's"). The one exception is
-  `getCurrentUserService` itself.
+  `getCurrentUserService` itself. A read service that only aggregates its query into a service
+  result type is named after that type: `getTicketsByEvent` → `getEventOccupancyService`.
 - Where the DAL verb is generic, the service verb is concrete: DAL `updateTicket` →
   `checkInTicketService`, `cancelTicketService`.
 - Private helpers are not exported and have no suffix (`assertEventHost`).

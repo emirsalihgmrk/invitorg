@@ -78,7 +78,8 @@ clubs, workshops).
 Auth tables (`user`, `session`, `account`, `verification`) are owned by better-auth. `user.role` is a
 global role (`user` | `admin`) only. **Host and staff are per event:** the host is `events.hostId`,
 staff are rows in `event_staff`. The host can always check in guests of their own event; staff only
-those of events they are assigned to.
+those of events they are assigned to; an admin can view and check in any event but not manage it.
+`src/policies/event.ts` holds this table (flow in `docs/flows/check-in.md`).
 
 An event (`events`, unguessable `slug`, `isPrivate` = reachable only by link) has `ticket_types`
 (price and `quota`), `menu_options` (with `dietaryTags`), `invitations` (a unique `code`, optional

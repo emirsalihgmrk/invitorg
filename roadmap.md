@@ -34,14 +34,14 @@
 
 ### MVP (mutlaka bitecek)
 
-- [ ] Kayıt, giriş ve rol yönetimi
+- [x] Kayıt, giriş ve rol yönetimi
 - [x] Etkinlik oluşturma, düzenleme, yayınlama (CRUD)
 - [x] Paylaşılabilir etkinlik sayfası (slug)
-- [ ] Bilet türleri ve kontenjan kontrolü
-- [ ] Ödeme (sandbox) ve sipariş yönetimi
-- [ ] QR bilet üretimi ve e-posta ile gönderim
-- [ ] "Biletlerim" sayfası
-- [ ] Tarayıcı kamerasıyla QR okutma (check-in) sayfası
+- [x] Bilet türleri ve kontenjan kontrolü
+- [x] Ödeme (sandbox) ve sipariş yönetimi
+- [x] QR bilet üretimi ve e-posta ile gönderim
+- [x] "Biletlerim" sayfası
+- [x] Tarayıcı kamerasıyla QR okutma (check-in) sayfası
 - [ ] Katılımcı listesi ve CSV dışa aktarma
 
 ### Farklılaştırıcı özellikler (2-3 tanesi seçilecek)
@@ -166,14 +166,14 @@ WaitlistEntry(id, eventId, userId, position)
 - [x] "Biletlerim" sayfası
 - [x] **Çıktı:** Ödeme sonrası QR bilet e-postayla geliyor
 
-**Hafta 8: Check-in**
+**Hafta 8: Check-in** ✅
 
-- [ ] Görevli rolü ve atama
-- [ ] Yetki politikaları: host, görevli ve admin kontrollerini tek bir politika katmanında toplama (ABAC)
-- [ ] Kamera ile QR okutma sayfası
-- [ ] Çift okutma koruması, `CheckInLog`
-- [ ] Host panelinde canlı doluluk
-- [ ] **Çıktı:** Uçtan uca akış çalışıyor (**MVP tamam, 8. hafta sonu demo**)
+- [x] Görevli rolü ve atama
+- [x] Yetki politikaları: host, görevli ve admin kontrollerini tek bir politika katmanında toplama (ABAC)
+- [x] Kamera ile QR okutma sayfası
+- [x] Çift okutma koruması, `CheckInLog`
+- [x] Host panelinde canlı doluluk
+- [x] **Çıktı:** Uçtan uca akış çalışıyor (**MVP tamam, 8. hafta sonu demo**)
 
 ### Faz 3: Farklılaştırma
 
@@ -203,15 +203,15 @@ WaitlistEntry(id, eventId, userId, position)
 
 ## 8. Kilometre Taşları
 
-| Hafta | Kilometre taşı                            |
-| ----- | ----------------------------------------- |
-| 2 ✅  | İskelet uygulama deploy edildi            |
-| 4 ✅  | Etkinlik oluşturma ve yayın çalışıyor     |
-| 6 ✅  | Sandbox ödeme çalışıyor                   |
-| **8** | **MVP tamam: ödeme → QR → check-in**      |
-| 10    | Farklılaştırıcı özellikler tamam          |
-| 11    | Pilot etkinlik ve kullanıcı testi yapıldı |
-| 12    | Rapor ve sunum teslim                     |
+| Hafta    | Kilometre taşı                            |
+| -------- | ----------------------------------------- |
+| 2 ✅     | İskelet uygulama deploy edildi            |
+| 4 ✅     | Etkinlik oluşturma ve yayın çalışıyor     |
+| 6 ✅     | Sandbox ödeme çalışıyor                   |
+| **8** ✅ | **MVP tamam: ödeme → QR → check-in**      |
+| 10       | Farklılaştırıcı özellikler tamam          |
+| 11       | Pilot etkinlik ve kullanıcı testi yapıldı |
+| 12       | Rapor ve sunum teslim                     |
 
 ## 9. Riskler ve Önlemler
 

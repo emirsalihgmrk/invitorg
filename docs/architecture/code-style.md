@@ -71,8 +71,8 @@ shipped.)
 
 ## Exports
 
-- Backend folders (`actions`, `constants`, `dal`, `db`, `lib`, `schemas`, `services`) use **named
-  exports only** **(lint)**.
+- Backend folders (`actions`, `constants`, `dal`, `db`, `lib`, `policies`, `schemas`, `services`)
+  use **named exports only** **(lint)**.
 - React components use a default export. See
   [`frontend.md` → Component files](./frontend.md#4-component-files).
 - Nothing is exported "just in case". An export with no importer is deleted.
