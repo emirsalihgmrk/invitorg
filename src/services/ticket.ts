@@ -4,7 +4,7 @@ import { render, toPlainText } from "react-email";
 import { isCheckInOpen, isEventOver } from "@/constants/event";
 import type { CheckInResult } from "@/constants/ticket";
 import { createCheckInLog, updateTicket } from "@/dal/ticket/mutations";
-import { getTicketByQrToken, getTickets } from "@/dal/ticket/queries";
+import { getTicketByQrToken, getTickets, getTicketsByEvent } from "@/dal/ticket/queries";
 import { db } from "@/db";
 import TicketsEmail from "@/emails/tickets-email";
 import { sendEmail } from "@/lib/email";
@@ -17,9 +17,11 @@ import { checkInSchema } from "@/schemas/ticket";
 import type {
   CheckInInput,
   CheckInOutcome,
+  EventOccupancy,
   IssuedTicket,
   TicketDetail,
   TicketListItem,
+  TicketSeat,
   TicketWithQrCode,
 } from "@/schemas/ticket";
 import type { User } from "@/schemas/user";
@@ -57,6 +59,29 @@ export const getTicketsService = cache(async (orderId?: string): Promise<TicketW
     })),
   );
 });
+
+// For the host, staff and admins of the event; null for anyone else.
+export const getEventOccupancyService = cache(
+  async (eventId: string): Promise<EventOccupancy | null> => {
+    const [user, event] = await Promise.all([getCurrentUserService(), getEventService(eventId)]);
+    if (!event || !canAccessEvent(user, "viewOccupancy", event)) return null;
+
+    // Cancelled and refunded tickets no longer hold a seat.
+    const tickets = (await getTicketsByEvent(event.id)).filter(({ status }) => status === "active");
+    const countCheckedIn = (seats: TicketSeat[]) =>
+      seats.filter(({ checkedInAt }) => checkedInAt !== null).length;
+
+    return {
+      capacity: event.capacity,
+      sold: tickets.length,
+      checkedIn: countCheckedIn(tickets),
+      ticketTypes: event.ticketTypes.map(({ id, name, quota }) => {
+        const seats = tickets.filter(({ ticketTypeId }) => ticketTypeId === id);
+        return { id, name, quota, sold: seats.length, checkedIn: countCheckedIn(seats) };
+      }),
+    };
+  },
+);
 
 // Only check-in reads a ticket by its code. Scoped to the event's check-in
 // staff; a ticket of another event is not found here.

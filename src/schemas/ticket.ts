@@ -20,6 +20,9 @@ export type TicketDetail = Pick<
   "id" | "eventId" | "status" | "holderName" | "checkedInAt"
 > & { ticketType: Pick<TicketTypeRow, "name"> };
 
+// A ticket as the event's occupancy counts it.
+export type TicketSeat = Pick<TicketRow, "ticketTypeId" | "status" | "checkedInAt">;
+
 // ── DAL input schemas ──
 
 // All fields are derived by the server, so this is never client input. The
@@ -76,3 +79,16 @@ export type IssuedTicket = Pick<TicketRow, "ticketTypeId" | "holderName" | "qrTo
 
 // `qrCodeSvg` is null once the ticket can no longer get anyone in.
 export type TicketWithQrCode = TicketListItem & { qrCodeSvg: string | null };
+
+// Seats sold (active tickets) and guests in, for the event and per ticket type.
+export interface EventOccupancy {
+  capacity: number;
+  sold: number;
+  checkedIn: number;
+  ticketTypes: TicketTypeOccupancy[];
+}
+
+export interface TicketTypeOccupancy extends Pick<TicketTypeRow, "id" | "name" | "quota"> {
+  sold: number;
+  checkedIn: number;
+}

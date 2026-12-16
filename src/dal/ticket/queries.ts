@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { ordersTable, ticketsTable } from "@/db/schema";
-import type { TicketDetail, TicketListItem } from "@/schemas/ticket";
+import type { TicketDetail, TicketListItem, TicketSeat } from "@/schemas/ticket";
 
 // Tickets carry no user id; they belong to the buyer of their order.
 export async function getTickets(
@@ -36,5 +36,12 @@ export async function getTicketByQrToken(qrToken: string): Promise<TicketDetail 
     columns: { id: true, eventId: true, status: true, holderName: true, checkedInAt: true },
     where: eq(ticketsTable.qrToken, qrToken),
     with: { ticketType: { columns: { name: true } } },
+  });
+}
+
+export async function getTicketsByEvent(eventId: string): Promise<TicketSeat[]> {
+  return db.query.ticketsTable.findMany({
+    columns: { ticketTypeId: true, status: true, checkedInAt: true },
+    where: eq(ticketsTable.eventId, eventId),
   });
 }

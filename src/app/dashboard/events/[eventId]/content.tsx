@@ -5,8 +5,10 @@ import { isCheckInOpen } from "@/constants/event";
 import { canAccessEvent } from "@/policies/event";
 import { getCurrentUserService } from "@/services/auth";
 import { getEventService } from "@/services/event";
+import { getEventOccupancyService } from "@/services/ticket";
 
 import EventDetails from "./_components/event-details";
+import EventOccupancy from "./_components/event-occupancy";
 import EventStaff from "./_components/event-staff";
 import TicketTypes from "./_components/ticket-types";
 
@@ -19,16 +21,22 @@ interface ContentProps {
 // the event too, without the host's controls.
 export default async function Content({ params }: ContentProps) {
   const { eventId } = await params;
-  const [user, event] = await Promise.all([getCurrentUserService(), getEventService(eventId)]);
+  const [user, event, occupancy] = await Promise.all([
+    getCurrentUserService(),
+    getEventService(eventId),
+    getEventOccupancyService(eventId),
+  ]);
   if (!event) notFound();
   const canManage = canAccessEvent(user, "manage", event);
-  const canCheckIn =
-    canAccessEvent(user, "checkIn", event) &&
-    isCheckInOpen(event.status, event.startsAt, new Date());
+  const isLive = isCheckInOpen(event.status, event.startsAt, new Date());
+  const canCheckIn = canAccessEvent(user, "checkIn", event) && isLive;
 
   return (
     <>
       <EventDetails event={event} canManage={canManage} canCheckIn={canCheckIn} />
+      {occupancy && event.status !== "draft" && (
+        <EventOccupancy occupancy={occupancy} isLive={isLive} />
+      )}
       {canManage && <TicketTypes event={event} />}
       {canAccessEvent(user, "manageStaff", event) && <EventStaff event={event} />}
     </>
