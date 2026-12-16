@@ -122,6 +122,12 @@ export const waitlistEntriesTable = pgTable(
 
 export const eventsRelations = relations(eventsTable, ({ many }) => ({
   ticketTypes: many(ticketTypesTable),
+  staff: many(eventStaffTable),
+}));
+
+export const eventStaffRelations = relations(eventStaffTable, ({ one }) => ({
+  event: one(eventsTable, { fields: [eventStaffTable.eventId], references: [eventsTable.id] }),
+  user: one(userTable, { fields: [eventStaffTable.userId], references: [userTable.id] }),
 }));
 
 export const ticketTypesRelations = relations(ticketTypesTable, ({ one }) => ({

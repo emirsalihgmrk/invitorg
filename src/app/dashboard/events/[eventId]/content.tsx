@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { canAccessEvent } from "@/policies/event";
+import { getCurrentUserService } from "@/services/auth";
 import { getEventService } from "@/services/event";
 
 import EventDetails from "./_components/event-details";
@@ -11,16 +13,18 @@ interface ContentProps {
 }
 
 // One read returns the event with its ticket types, so the sections below
-// render from props and need no boundaries of their own.
+// render from props and need no boundaries of their own. Staff and admins see
+// the event too, without the host's controls.
 export default async function Content({ params }: ContentProps) {
   const { eventId } = await params;
-  const event = await getEventService(eventId);
+  const [user, event] = await Promise.all([getCurrentUserService(), getEventService(eventId)]);
   if (!event) notFound();
+  const canManage = canAccessEvent(user, "manage", event);
 
   return (
     <>
-      <EventDetails event={event} />
-      <TicketTypes event={event} />
+      <EventDetails event={event} canManage={canManage} />
+      {canManage && <TicketTypes event={event} />}
     </>
   );
 }

@@ -1,8 +1,8 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray, or } from "drizzle-orm";
 
 import { db } from "@/db";
-import { eventsTable, ticketTypesTable } from "@/db/schema";
-import type { EventDetail, EventListItem } from "@/schemas/event";
+import { eventStaffTable, eventsTable, ticketTypesTable } from "@/db/schema";
+import type { EventDetail, EventListItem, EventWithStaff } from "@/schemas/event";
 
 // getEvent and getEventBySlug read the same shape by different keys.
 const EVENT_DETAIL_QUERY = {
@@ -27,10 +27,17 @@ const EVENT_DETAIL_QUERY = {
   },
 } as const;
 
-export async function getEvents(hostId: string): Promise<EventListItem[]> {
+// The events the user hosts or is staff of.
+export async function getEvents(userId: string): Promise<EventListItem[]> {
+  const staffEventIds = db
+    .select({ id: eventStaffTable.eventId })
+    .from(eventStaffTable)
+    .where(eq(eventStaffTable.userId, userId));
+
   return db.query.eventsTable.findMany({
     columns: {
       id: true,
+      hostId: true,
       title: true,
       venue: true,
       startsAt: true,
@@ -38,18 +45,27 @@ export async function getEvents(hostId: string): Promise<EventListItem[]> {
       isPrivate: true,
       status: true,
     },
-    where: eq(eventsTable.hostId, hostId),
+    where: or(eq(eventsTable.hostId, userId), inArray(eventsTable.id, staffEventIds)),
     orderBy: desc(eventsTable.startsAt),
   });
 }
 
-export async function getEvent(eventId: string): Promise<EventDetail | undefined> {
+export async function getEvent(eventId: string): Promise<EventWithStaff | undefined> {
   return db.query.eventsTable.findFirst({
     ...EVENT_DETAIL_QUERY,
+    with: {
+      ...EVENT_DETAIL_QUERY.with,
+      staff: {
+        columns: { userId: true },
+        with: { user: { columns: { name: true, email: true } } },
+        orderBy: asc(eventStaffTable.createdAt),
+      },
+    },
     where: eq(eventsTable.id, eventId),
   });
 }
 
+// Guests never get the staff list.
 export async function getEventBySlug(slug: string): Promise<EventDetail | undefined> {
   return db.query.eventsTable.findFirst({
     ...EVENT_DETAIL_QUERY,

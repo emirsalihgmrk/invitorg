@@ -3,6 +3,7 @@ import {
   ChevronRightIcon,
   Clock3Icon,
   LockKeyholeIcon,
+  IdCardIcon,
   MapPinIcon,
   PlusIcon,
 } from "lucide-react";
@@ -13,12 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatEventDate, formatEventTime } from "@/lib/utils";
 import type { EventListItem } from "@/schemas/event";
+import { getCurrentUserService } from "@/services/auth";
 import { getEventsService } from "@/services/event";
 
 import EventStatusBadge from "./event-status-badge";
 
 export default async function EventList() {
-  const events = await getEventsService();
+  const [user, events] = await Promise.all([getCurrentUserService(), getEventsService()]);
 
   if (events.length === 0) {
     return (
@@ -48,7 +50,7 @@ export default async function EventList() {
     <ul className="flex flex-col gap-3">
       {events.map((event) => (
         <li key={event.id}>
-          <EventRow event={event} />
+          <EventRow event={event} isStaff={event.hostId !== user?.id} />
         </li>
       ))}
     </ul>
@@ -79,9 +81,11 @@ export function EventListFallback() {
 
 interface EventRowProps {
   event: EventListItem;
+  // The list also holds events the user only works at.
+  isStaff: boolean;
 }
 
-function EventRow({ event }: EventRowProps) {
+function EventRow({ event, isStaff }: EventRowProps) {
   return (
     <Link
       href={`/dashboard/events/${event.id}`}
@@ -96,6 +100,12 @@ function EventRow({ event }: EventRowProps) {
             <Badge variant="secondary">
               <LockKeyholeIcon aria-hidden />
               Özel
+            </Badge>
+          )}
+          {isStaff && (
+            <Badge variant="outline">
+              <IdCardIcon aria-hidden />
+              Görevli
             </Badge>
           )}
         </div>

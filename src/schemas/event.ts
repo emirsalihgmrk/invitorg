@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 import { createEventRowSchema, createTicketTypeRowSchema } from "@/db/rows";
-import type { EventRow, TicketTypeRow } from "@/db/rows";
+import type { EventRow, EventStaffRow, TicketTypeRow, UserRow } from "@/db/rows";
 
 // ── Query types ──
 
 export type EventListItem = Pick<
   EventRow,
-  "id" | "title" | "venue" | "startsAt" | "capacity" | "isPrivate" | "status"
+  "id" | "hostId" | "title" | "venue" | "startsAt" | "capacity" | "isPrivate" | "status"
 >;
 
 export type EventDetail = Pick<
@@ -24,6 +24,13 @@ export type EventDetail = Pick<
   | "status"
   | "refundPolicy"
 > & { ticketTypes: TicketType[] };
+
+// The dashboard's read: the staff list decides who may do what (policies/event).
+export type EventWithStaff = EventDetail & { staff: EventStaffMember[] };
+
+export type EventStaffMember = Pick<EventStaffRow, "userId"> & {
+  user: Pick<UserRow, "name" | "email">;
+};
 
 export type TicketType = Pick<TicketTypeRow, "id" | "name" | "price" | "quota">;
 

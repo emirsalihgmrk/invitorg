@@ -1,5 +1,6 @@
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 
+import type { eventStaffTable } from "@/db/schema";
 import {
   eventsTable,
   orderItemsTable,
@@ -12,6 +13,8 @@ import {
 
 export type EventRow = typeof eventsTable.$inferSelect;
 export const createEventRowSchema = createInsertSchema(eventsTable);
+
+export type EventStaffRow = typeof eventStaffTable.$inferSelect;
 
 export type TicketTypeRow = typeof ticketTypesTable.$inferSelect;
 export const createTicketTypeRowSchema = createInsertSchema(ticketTypesTable);
@@ -28,4 +31,5 @@ export const createPaymentRowSchema = createInsertSchema(paymentsTable);
 export type TicketRow = typeof ticketsTable.$inferSelect;
 export const createTicketRowSchema = createInsertSchema(ticketsTable);
 
+export type UserRow = typeof userTable.$inferSelect;
 export const userRowSchema = createSelectSchema(userTable);

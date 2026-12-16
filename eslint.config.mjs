@@ -80,6 +80,10 @@ const DB_FORBIDDEN = layer(
   ],
   "db/ sits below schemas/: it may import only constants, column-types and @/env.",
 );
+const POLICY_FORBIDDEN = layer(
+  ["@/db", "@/db/*", "@/dal/*", "@/services/*", "@/actions/*", "@/emails/*", "@/lib/*", "@/env"],
+  "Policies are pure rules over schemas and constants.",
+);
 const LIB_FORBIDDEN = layer(
   ["@/dal/*", "@/services/*", "@/actions/*", "@/emails/*"],
   "lib/ holds infrastructure and never depends on feature layers.",
@@ -124,7 +128,7 @@ const serviceBlocks = MODULES.map((module) => {
   };
 });
 
-const BACKEND_DIRS = "src/{actions,constants,dal,db,lib,schemas,services}";
+const BACKEND_DIRS = "src/{actions,constants,dal,db,lib,policies,schemas,services}";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -209,6 +213,7 @@ const eslintConfig = defineConfig([
     }),
   },
   { files: ["src/db/**/*.ts"], rules: restrict({ columnTypes: false, patterns: [DB_FORBIDDEN] }) },
+  { files: ["src/policies/**/*.ts"], rules: restrict({ patterns: [POLICY_FORBIDDEN] }) },
   { files: ["src/lib/**/*.ts"], rules: restrict({ patterns: [LIB_FORBIDDEN] }) },
   { files: ["src/emails/**/*.tsx"], rules: restrict({ patterns: [EMAILS_FORBIDDEN] }) },
   { files: ["src/constants/**/*.ts"], rules: restrict({ patterns: [CONSTANTS_FORBIDDEN] }) },

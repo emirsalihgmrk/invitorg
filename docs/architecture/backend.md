@@ -1,6 +1,7 @@
 # Backend Conventions
 
-Covers `constants/`, `db/`, `schemas/`, `dal/`, `services/`, `actions/`, `lib/` and `emails/`.
+Covers `constants/`, `db/`, `schemas/`, `dal/`, `policies/`, `services/`, `actions/`, `lib/` and
+`emails/`.
 Cross-cutting naming and import rules are in [`code-style.md`](./code-style.md). **(lint)** marks
 rules that `pnpm lint` enforces.
 
@@ -11,26 +12,27 @@ rules that `pnpm lint` enforces.
 ```
 constants/ ─┐
             ├→ db/ → schemas/ → dal/ → services/ → actions/ → client components
-column-types┘                          ↑    ↑
-                                      lib/ (server components and route handlers call services)
+column-types┘           │              ↑    ↑
+                        └→ policies/ ──┘   lib/ (server components and route handlers call services)
 ```
 
 Each layer may import only from the layers listed for it. Every upward or skipping edge is a lint
 error **(lint)**:
 
-| Layer                     | May import                                                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `constants/`              | other constants                                                                                                         |
-| `schemas/column-types.ts` | `zod`, constants                                                                                                        |
-| `db/`                     | constants, `column-types`, `@/env`                                                                                      |
-| `schemas/`                | `db/rows`, other schemas, constants                                                                                     |
-| `dal/`                    | `db`, schemas, constants                                                                                                |
-| `services/`               | its own module's `dal/*/queries`, any `dal/*/mutations`, other services, schemas, constants, `lib/`, `@/env`, `emails/` |
-| `emails/`                 | schemas, constants, `lib/utils`, other emails                                                                           |
-| `actions/`                | services, schemas, constants, `lib/action`                                                                              |
-| `app/`, `components/`     | services, actions, schemas, constants, `lib/utils`, `lib/auth-client`                                                   |
-| `app/api/**` (handlers)   | services, schemas, constants, `lib/`                                                                                    |
-| `lib/`                    | `db`, schemas, constants, `@/env`, other `lib/` (infrastructure, never feature layers)                                  |
+| Layer                     | May import                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `constants/`              | other constants                                                                                                                   |
+| `schemas/column-types.ts` | `zod`, constants                                                                                                                  |
+| `db/`                     | constants, `column-types`, `@/env`                                                                                                |
+| `schemas/`                | `db/rows`, other schemas, constants                                                                                               |
+| `dal/`                    | `db`, schemas, constants                                                                                                          |
+| `policies/`               | schemas, constants                                                                                                                |
+| `services/`               | its own module's `dal/*/queries`, any `dal/*/mutations`, other services, schemas, constants, policies, `lib/`, `@/env`, `emails/` |
+| `emails/`                 | schemas, constants, `lib/utils`, other emails                                                                                     |
+| `actions/`                | services, schemas, constants, `lib/action`                                                                                        |
+| `app/`, `components/`     | services, actions, schemas, constants, policies, `lib/utils`, `lib/auth-client`                                                   |
+| `app/api/**` (handlers)   | services, schemas, constants, `lib/`                                                                                              |
+| `lib/`                    | `db`, schemas, constants, `@/env`, other `lib/` (infrastructure, never feature layers)                                            |
 
 - **Auth and business logic live only in services.** The DAL and actions contain neither.
 - **Nothing calls upward.** The DAL never calls a service; a service never calls an action.
@@ -364,7 +366,12 @@ map the result to a response. No logic of their own.
   `user.name`, through `dal/user`. `user.role` (`user` | `admin`) is never client-writable
   (`input: false`).
 - **Host and staff are per event, not global roles:** the host is `events.hostId`, staff are rows in
-  `event_staff`. The checks live in the `event` services.
+  `event_staff`.
+- **Who may do what is decided in `policies/`** (attribute-based): `canAccessEvent(user, action,
+event)` maps the user's roles on the event (host, staff, global admin) to the allowed actions,
+  in one table. Policies are pure functions over schemas and constants. Services enforce them
+  (read services return `null`, mutations throw an `AppError`); pages call them only to hide
+  controls or to `forbidden()` a page the user may see but not use.
 - `services/auth.ts` wraps better-auth's API instead of a DAL: `getCurrentUserService`,
   `signOutService`. `lib/auth.ts` (server config) is imported only by services, `lib/` and the auth
   route handler. `proxy.ts` reads the session cookie through `better-auth/cookies` only.

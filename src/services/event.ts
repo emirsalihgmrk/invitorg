@@ -20,6 +20,7 @@ import { getEvent, getEventBySlug, getEvents } from "@/dal/event/queries";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/ids";
 import { randomToken } from "@/lib/tokens";
+import { canAccessEvent } from "@/policies/event";
 import {
   createEventSchema,
   createTicketTypeSchema,
@@ -32,9 +33,11 @@ import type {
   EditEventInput,
   EventDetail,
   EventListItem,
+  EventWithStaff,
   TicketType,
   UpdateTicketTypeInput,
 } from "@/schemas/event";
+import type { User } from "@/schemas/user";
 import { getCurrentUserService } from "@/services/auth";
 
 // 12 characters from a 32-letter alphabet (60 bits): private events are
@@ -42,6 +45,13 @@ import { getCurrentUserService } from "@/services/auth";
 const SLUG_LENGTH = 12;
 
 // ── Helpers ──
+
+// Staff and admins can open an event too, so every change checks this.
+function assertCanManageEvent(user: User, event: EventWithStaff): void {
+  if (!canAccessEvent(user, "manage", event)) {
+    throw new AppError("Bu etkinliği yönetme yetkiniz yok");
+  }
+}
 
 function sumQuotas(ticketTypes: TicketType[]): number {
   return ticketTypes.reduce((sum, ticketType) => sum + ticketType.quota, 0);
@@ -82,7 +92,7 @@ export const getEventsService = cache(async (): Promise<EventListItem[]> => {
   return getEvents(user.id);
 });
 
-export const getEventService = cache(async (eventId: string): Promise<EventDetail | null> => {
+export const getEventService = cache(async (eventId: string): Promise<EventWithStaff | null> => {
   if (!isUuid(eventId)) return null;
 
   // The query runs alongside the session read. While prerendering, headers()
@@ -90,8 +100,8 @@ export const getEventService = cache(async (eventId: string): Promise<EventDetai
   // Next rejects; connection() stops prerendering before either starts.
   await connection();
   const [user, event] = await Promise.all([getCurrentUserService(), getEvent(eventId)]);
-  // Only the host manages an event; to anyone else it does not exist.
-  if (!user || !event || event.hostId !== user.id) return null;
+  // Its host, staff and admins see it; to anyone else it does not exist.
+  if (!event || !canAccessEvent(user, "view", event)) return null;
   return event;
 });
 
@@ -125,6 +135,7 @@ export async function editEventService(eventId: string, input: EditEventInput): 
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   if (!isEventEditable(event.status)) {
     throw new AppError("İptal edilmiş veya tamamlanmış bir etkinlik düzenlenemez");
   }
@@ -142,6 +153,7 @@ export async function publishEventService(eventId: string): Promise<void> {
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   if (!canChangeEventStatus(event.status, "published")) {
     throw new AppError("Yalnızca taslak etkinlikler yayınlanabilir");
   }
@@ -161,6 +173,7 @@ export async function cancelEventService(eventId: string): Promise<void> {
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   if (!canChangeEventStatus(event.status, "cancelled")) {
     throw new AppError("Yalnızca yayındaki etkinlikler iptal edilebilir");
   }
@@ -174,6 +187,7 @@ export async function deleteEventService(eventId: string): Promise<void> {
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   if (!isEventDeletable(event.status)) {
     throw new AppError("Yalnızca taslak etkinlikler silinebilir");
   }
@@ -192,6 +206,7 @@ export async function createTicketTypeService(
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   assertTicketTypesEditable(event);
   assertQuotaFits(event, data.quota);
 
@@ -210,6 +225,7 @@ export async function updateTicketTypeService(
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   assertTicketTypesEditable(event);
   const ticketType = findTicketType(event, ticketTypeId);
   if (data.quota !== undefined) assertQuotaFits(event, data.quota, ticketType.id);
@@ -226,6 +242,7 @@ export async function deleteTicketTypeService(
 
   const event = await getEventService(eventId);
   if (!event) throw new AppError("Etkinlik bulunamadı");
+  assertCanManageEvent(user, event);
   assertTicketTypesEditable(event);
   const ticketType = findTicketType(event, ticketTypeId);
 

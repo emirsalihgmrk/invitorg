@@ -30,9 +30,11 @@ import EventStatusBadge from "../../../../_components/event-status-badge";
 
 interface EventDetailsProps {
   event: EventDetail;
+  // Only the host gets the status, edit and delete controls.
+  canManage: boolean;
 }
 
-export default function EventDetails({ event }: EventDetailsProps) {
+export default function EventDetails({ event, canManage }: EventDetailsProps) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-5 rounded-2xl border bg-card p-5 sm:p-7">
@@ -51,27 +53,29 @@ export default function EventDetails({ event }: EventDetailsProps) {
               {event.title}
             </h1>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            {canChangeEventStatus(event.status, "published") && (
-              <ChangeEventStatusButton eventId={event.id} status="published" />
-            )}
-            {isEventEditable(event.status) && (
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={<Link href={`/dashboard/events/${event.id}/edit`} />}
-              >
-                <PencilIcon aria-hidden data-icon="inline-start" />
-                Düzenle
-              </Button>
-            )}
-            {isEventDeletable(event.status) && (
-              <DeleteEventButton eventId={event.id} eventTitle={event.title} />
-            )}
-            {canChangeEventStatus(event.status, "cancelled") && (
-              <ChangeEventStatusButton eventId={event.id} status="cancelled" />
-            )}
-          </div>
+          {canManage && (
+            <div className="flex shrink-0 flex-wrap gap-2">
+              {canChangeEventStatus(event.status, "published") && (
+                <ChangeEventStatusButton eventId={event.id} status="published" />
+              )}
+              {isEventEditable(event.status) && (
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={<Link href={`/dashboard/events/${event.id}/edit`} />}
+                >
+                  <PencilIcon aria-hidden data-icon="inline-start" />
+                  Düzenle
+                </Button>
+              )}
+              {isEventDeletable(event.status) && (
+                <DeleteEventButton eventId={event.id} eventTitle={event.title} />
+              )}
+              {canChangeEventStatus(event.status, "cancelled") && (
+                <ChangeEventStatusButton eventId={event.id} status="cancelled" />
+              )}
+            </div>
+          )}
         </div>
         <dl className="grid gap-5 border-t pt-5 sm:grid-cols-2">
           <Detail label="Tarih" Icon={CalendarDaysIcon}>

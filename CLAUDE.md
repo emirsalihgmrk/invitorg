@@ -57,6 +57,7 @@ src/
   actions/      # server actions: one per mutation service
   services/     # module public API: auth, business rules, cached reads
   dal/          # raw Drizzle, per module: {queries,mutations}.ts
+  policies/     # who may do what (ABAC): pure rules, enforced by services
   schemas/      # Zod DTOs per module; column-types.ts = JSONB shapes (below db/)
   constants/    # value arrays + literal types; source of the DB enums
   emails/       # react-email templates, rendered by services
